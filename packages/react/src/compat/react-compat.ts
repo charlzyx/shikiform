@@ -1,5 +1,5 @@
 import React from 'react'
-import { copyData } from '@shikiform/core/internal'
+export { copyData as safeClone } from '@shikiform/core/internal'
 
 // Re-export React APIs via default import so ESM output uses only `import React from 'react'`
 // (React 16.8 CJS modules do not expose statically detectable named exports in native Node ESM).
@@ -140,19 +140,3 @@ export const useSyncExternalStore: UseSyncExternalStoreFn =
  * React 16.8/17: uses {@link useIdFallback}.
  */
 export const useId: () => string = nativeUseId ?? useIdFallback
-
-/**
- * Deep-clone form data safely even when `structuredClone` is missing (Node < 17 / older browsers)
- * or rejects non-cloneable values (development read-only proxies, functions, class instances).
- */
-export function safeClone<T>(value: T): T {
-  if (value === undefined || value === null || typeof value !== 'object') return value
-  if (typeof structuredClone === 'function') {
-    try {
-      return structuredClone(value)
-    } catch {
-      // Fall through to copyData (handles dev proxies, Dates, Maps, Sets, class instances).
-    }
-  }
-  return copyData(value)
-}

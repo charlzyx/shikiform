@@ -1,8 +1,9 @@
 import type { ArrayItemOf, ArrayPath } from '@shikiform/core/internal'
-import { deepEqual, ShikiUsageError, showDraftPath } from '@shikiform/core/internal'
-import { useContext, useMemo, useRef, useSyncExternalStore } from '../compat/react-compat'
+import { ShikiUsageError, showDraftPath } from '@shikiform/core/internal'
+import { useContext, useMemo } from '../compat/react-compat'
 import { ArrayContext, useRequiredForm, useScope } from '../context'
 import { useFieldGroupRegistration } from '../field-group'
+import { useOwnMessages, useStructureVersion } from './use-structure'
 import { resolveName } from './resolve-name'
 import { useDragProps, type DragProps } from './drag'
 
@@ -101,15 +102,10 @@ function assertArrayValue(path: string, value: unknown): void {
 /** {@link useArrayField} for an absolute path, without field-group registration (internal: containers, `useArrayTable`). `null` subscribes to nothing. */
 export function useArrayAt(path: string | null, rowKey?: string): ArrayHandle<unknown> {
   const form = useRequiredForm(path ? `the array '${path}'` : 'useArrayField()')
-  const version = useSyncExternalStore(
-    (onStoreChange) => (path ? form.subscribeStructure(path, onStoreChange) : () => {}),
-    () => (path ? form.getStructureVersion(path) : 0),
-    () => (path ? form.getStructureVersion(path) : 0),
-  )
-  void version
+  useStructureVersion(form, path)
   if (path) form.registerArray(path, rowKey)
   const dragProps = useDragProps<number>(path ?? '', (from, to) => { if (path) form.moveArray(path, from, to) }, String, toIndex)
-  const messages = useArrayMessages(path)
+  const messages = useOwnMessages(form, path)
   const at = path ?? ''
   // One identity per form + path (design/API-CONVENTIONS.md §1).
   const ops = useMemo(() => ({
@@ -131,35 +127,7 @@ export function useArrayAt(path: string | null, rowKey?: string): ArrayHandle<un
   }
 }
 
-/** This array path's own messages. Subscribes to that path only, so a cell edit does not re-render. */
-function useArrayMessages(path: string | null): ArrayErrors {
-  const form = useRequiredForm(path ? `the array '${path}'` : 'useArrayField()')
-  const cache = useRef<ArrayErrors>(NO_MESSAGES)
-  const read = () => {
-    if (!path) return NO_MESSAGES
-    const binding = form.binding(path)
-    const prev = cache.current
-    if (deepEqual(prev.errors, binding.errors) && deepEqual(prev.warnings, binding.warnings)) return prev
-    const next = { errors: binding.errors, warnings: binding.warnings }
-    cache.current = next
-    return next
-  }
-  return useSyncExternalStore(
-    (onStoreChange) => (path ? form.subscribePath(path, onStoreChange) : () => {}),
-    read,
-    read,
-  )
-}
-
 function toIndex(raw: string): number | undefined {
   const index = Number(raw)
   return Number.isInteger(index) ? index : undefined
 }
-
-/** This array path's own messages. Descendant fields are not included — those render on the row fields. */
-export interface ArrayErrors {
-  errors: readonly string[]
-  warnings: readonly string[]
-}
-
-const NO_MESSAGES: ArrayErrors = { errors: [], warnings: [] }

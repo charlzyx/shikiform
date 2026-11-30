@@ -83,7 +83,7 @@ export function useFieldGroup(): FieldGroupHandle {
  * const values = await form.validate(group.paths()) // those fields only; resolves their values
  * ```
  */
-export function FieldGroup({ value, children }: { value: FieldGroupHandle; children?: ReactNode }) {
+export function FieldGroup({ value, children }: { value: FieldGroupHandle; children?: ReactNode }): React.ReactElement {
   const parent = useContext(FieldGroupContext)
   const registrar = useMemo<GroupRegistrar>(
     () => ({

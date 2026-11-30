@@ -38,6 +38,7 @@ export class FieldStore<T = any> {
   submitCount = 0
   validating = false
   enumVersion = 0
+  validationVersion = 0
   readonly fields = new Map<string, FieldModel>()
   /** Paths that have at least one descendant field. Used to skip a full scan when a leaf flag changes. */
   readonly parents = new Set<string>()
@@ -57,6 +58,13 @@ export class FieldStore<T = any> {
 
   get(path: string): FieldModel | undefined {
     return this.fields.get(path)
+  }
+
+  setRequired(field: FieldModel, required: boolean): boolean {
+    if (field.required === required) return false
+    field.required = required
+    this.validationVersion++
+    return true
   }
 
   setEnumOptions(field: FieldModel, options: EnumOption[] | undefined): void {

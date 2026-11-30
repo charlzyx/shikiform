@@ -9,7 +9,6 @@ import { shikiformDemoPlugin } from "./src/mdx/shikiform-demo-satteri.mjs";
 import {
   astroReactUnmountGuard,
   shikiformDemoImports,
-  shikiformDemoComponentMap,
   shikiformPreviews,
   shikiformTutorials,
 } from "./src/mdx/shikiform-vite.mjs";
@@ -110,7 +109,7 @@ export default defineConfig({
   // Tailwind v4 — replaces the PostCSS plugin, which doesn't build under
   // Astro 7's Vite 8 bundler).
   vite: {
-    plugins: [tailwindcss(), astroReactUnmountGuard(), shikiformDemoImports(), shikiformDemoComponentMap(), shikiformPreviews(), shikiformTutorials()],
+    plugins: [tailwindcss(), astroReactUnmountGuard(), shikiformDemoImports(), shikiformPreviews(), shikiformTutorials()],
     resolve: { dedupe: ['react', 'react-dom'] },
   },
   // Hover-prefetch link targets so full-page navigations feel instant without

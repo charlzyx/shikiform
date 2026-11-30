@@ -71,7 +71,7 @@ export function UI<C extends ComponentType<any> = ComponentType<any>, D extends 
   disabled,
   readOnly,
   ...slots
-}: UIProps<C, D>) {
+}: UIProps<C, D>): React.ReactElement | null {
   const form = useRequiredForm(`<UI name="${String(name)}">`)
   const path = useScope().path
   const prefix = useIdPrefix()
@@ -86,7 +86,7 @@ export function UI<C extends ComponentType<any> = ComponentType<any>, D extends 
   const content = Component
     ? (inner === undefined ? <Component {...ui.componentProps} /> : <Component {...ui.componentProps}>{inner}</Component>)
     : inner
-  if (!Decorator) return content
+  if (!Decorator) return <>{content}</>
   // Only the decorator sees the node (FormItem label / extra); a pure-layout FormItem inside does not.
   return (
     <UiNodeContext.Provider value={ui}>

@@ -6,9 +6,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { unified } from 'unified'
-import remarkParse from 'remark-parse'
-import { visit } from 'unist-util-visit'
+import { previewBlocks } from '../docs-site/src/mdx/demo-shared.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const repoDocs = path.join(root, 'docs-site', 'src', 'content', 'docs')
@@ -41,18 +39,16 @@ for (const file of filesUnder(docs).filter((file) => file.endsWith('.tsx') && pa
 }
 function pushCode(label, text, accept) {
   let index = 0
-  visit(unified().use(remarkParse).parse(text), 'code', (node) => {
-    if (!accept(node)) return
+  for (const node of previewBlocks(text, accept)) {
     sources.push({
       source: `${label}:${node.position.start.line}`,
       file: path.join('inline', label.replace(/\.mdx?$/, ''), `example-${++index}.tsx`),
       code: `${node.value}\n`, kind: 'inline',
     })
-  })
+  }
 }
-const isPreview = (node) => ['tsx', 'jsx'].includes(node.lang) && /(?:^|\s)(preview|live)(?:\s|$)/.test(node.meta ?? '')
 for (const file of filesUnder(docs).filter((file) => file.endsWith('.mdx'))) {
-  pushCode(path.relative(docs, file), readFileSync(file, 'utf8'), isPreview)
+  pushCode(path.relative(docs, file), readFileSync(file, 'utf8'))
 }
 // The GitHub README is the user intro. Its ```tsx blocks are the same samples as the
 // quick-start previews; only the real docs dir is scanned, so fixture --docs-dir runs stay isolated.
@@ -154,13 +150,15 @@ try {
         if (visited.has(actual)) return
         visited.add(actual)
         const code = readFileSync(actual, 'utf8')
-        for (const match of code.matchAll(/(?:from\s*|import\s*)['"]([^'"]+)['"]/g)) {
+        for (const match of code.matchAll(/(?:from\s*|import\s*|require\(\s*)['"]([^'"]+)['"]/g)) {
           const dependency = match[1]
           if (rule && rule.test(dependency)) throw new Error(`${pkg.name} ${entry} unexpectedly imports ${dependency}`)
           if (dependency.startsWith('.')) visitModule(path.resolve(path.dirname(actual), dependency))
         }
       }
       visitModule(path.resolve(packageDir, resolveExportTarget(pkg.exports[entry], 'import')))
+      const commonJs = resolveExportTarget(pkg.exports[entry], 'require')
+      if (commonJs) visitModule(path.resolve(packageDir, commonJs))
     }
   }
   summary.dependencyIsolation = 'passed'
@@ -245,12 +243,29 @@ try {
   }
   console.log(`Checking ${sources.filter((source) => source.kind === 'tutorial').length} tutorial files + ${sources.filter((source) => source.kind === 'inline').length} executable MDX blocks against npm pack exports`)
   summary.typecheck = 'running'
-  run(process.execPath, [path.join(root, 'node_modules', 'typescript', 'bin', 'tsc'), '-p', path.join(consumer, 'tsconfig.json')], consumer, 'typecheck.log')
+  const tsc = path.join(root, 'node_modules', 'typescript', 'bin', 'tsc')
+  run(process.execPath, [tsc, '-p', path.join(consumer, 'tsconfig.json')], consumer, 'typecheck.log')
+  const typeProbes = ['package-entries.mts', 'package-entries.cts']
+  for (const probe of typeProbes) cpSync(path.join(root, 'scripts/lib-types.ts'), path.join(consumer, probe))
+  run(process.execPath, [tsc, '--strict', '--noEmit', '--module', 'NodeNext', '--types', 'react', ...typeProbes], consumer, 'typecheck-nodenext.log')
   summary.typecheck = 'passed'
   summary.build = 'running'
   run(process.execPath, [path.join(root, 'node_modules', 'vite', 'bin', 'vite.js'), 'build', '--config', path.join(consumer, 'vite.config.mjs')], consumer, 'build.log')
   summary.build = 'passed'
   summary.ssr = 'running'
+  run(process.execPath, ['-e', `
+    const assert = require('node:assert/strict')
+    const React = require('react')
+    const { renderToStaticMarkup } = require('react-dom/server')
+    const core = require('@shikiform/core')
+    const binding = require('@shikiform/react')
+    assert.equal(core.createForm, require('@shikiform/core/internal').createForm)
+    assert.equal(binding.Form, require('@shikiform/react/internal').Form)
+    assert.equal(binding.EnumSource, core.EnumSource)
+    const form = core.createForm({ initialValues: { name: 'from CommonJS' } })
+    const field = React.createElement(binding.Field, { name: 'name' }, (state) => state.value)
+    assert.match(renderToStaticMarkup(React.createElement(binding.Form, { form }, field)), /from CommonJS/)
+  `], consumer, 'ssr-commonjs.log')
   run(process.execPath, [path.join(root, 'node_modules', 'vite', 'bin', 'vite.js'), 'build', '--config', path.join(consumer, 'vite.config.mjs'), '--ssr', 'ssr-entry.tsx', '--outDir', 'ssr-dist'], consumer, 'ssr-build.log')
   const rendered = JSON.parse(run(process.execPath, [path.join(consumer, 'ssr-dist', 'ssr-entry.js')], consumer, 'ssr-render.log'))
   summary.ssrResults = rendered.results
@@ -258,7 +273,7 @@ try {
   if (!summary.ssrResults.some((result) => result.status === 'rendered')) throw new Error('No example components were rendered')
   summary.ssr = 'passed'
   console.log(`Packed-package docs typecheck, production bundle, and ${summary.ssrResults.filter((result) => result.status === 'rendered').length} SSR renders passed (no paths / aliases; not a browser test)`)
-  console.log(`Packed cross-entry context contracts passed: ${summary.packageContexts.length}; core/headless dependency isolation passed`)
+  console.log(`Packed ESM context contracts passed: ${summary.packageContexts.length}; NodeNext declarations, CommonJS SSR and dependency isolation passed`)
 } catch (error) {
   if (summary.typecheck === 'running') summary.typecheck = 'failed'
   if (summary.build === 'running') summary.build = 'failed'

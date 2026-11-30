@@ -34,7 +34,7 @@ validate<P extends FieldPath<T>>(path: P): Promise<PathValue<T, P>>
 validate<const Paths extends readonly FieldPath<T>[]>(paths: Paths): Promise<ValidatePick<T, Paths>>
 ```
 
-通过时 resolve 调用结束时的当前值。不传 path 是 `getSubmitValues()`（上面的提交类型）；一个 path 是该处的 `PathValue`（path 自身即使 `omit` 也返回，只因它而被 omit 的子孙仍在，子孙自己的 `omit` 才去掉）；路径数组是只含这些 path 的嵌套对象（`ValidatePick`）。返回值是副本：普通对象、数组、`Date`、`Map`、`Set` 会复制，类实例、函数和 React 元素仍是原来的引用，原地修改不会写回表单。开发环境里 `getValue` 的只读视图原地改会抛 `ShikiUsageError`。失败 reject `FieldError[]`，表单级 `validate` 抛错原样 reject。详见 [API 总览](/api#读写和提交)。
+通过时 resolve 调用结束时的当前值。不传 path 是 `getSubmitValues()`（上面的提交类型）；一个 path 是该处的 `PathValue`（path 自身即使 `omit` 也返回，只因它而被 omit 的子孙仍在，子孙自己的 `omit` 才去掉）；路径数组是只含这些 path 的嵌套对象（`ValidatePick`）。当同时选中数组（或包含它的祖先）及它的某个元素或子字段时，该数组保留原索引，未选中的省略项留下空洞。只选数组时，省略项从数组移除，后续元素向前移动。返回值是副本：普通对象、数组、`Date`、`Map`、`Set` 会复制，类实例、函数和 React 元素仍是原来的引用，修改副本的普通对象或数组不会写回表单。开发环境里 `getValue` 的只读视图原地改会抛 `ShikiUsageError`。失败 reject `FieldError[]`，表单级 `validate` 抛错原样 reject。详见 [API 总览](/api#读写和提交)。
 
 ```ts
 const values = await form.validate()
@@ -86,7 +86,7 @@ const effects = defineEffects<{ qty: number; total: number }>(({ reaction }) => 
 
 ## 值的复制与相等比较
 
-表单值必须是无环数据：传入含循环引用的对象时，`createForm` 与写入入口会抛出 `ShikiUsageError`（开发与生产均检查）。
+普通对象、数组、Map 和 Set 的副本可以保留循环引用。提交到 JSON 接口时，请先把循环引用转换为 ID 等可序列化的值。
 
 - **初值与基线复制**：`initialValues` 入库、`reset(values)` 与 `validate()` 返回副本采用同一套表单复制语义——深拷贝普通对象（保留包括 `__proto__` 在内的自有数据属性，不改变对象原型）、数组、`Date`、`Map` 与 `Set`；`File`、`Blob`、自定义类实例、函数、`Symbol` 与 React 元素保持原引用。需要可被 `structuredClone` / `postMessage` / IndexedDB 序列化的副本时，调用 `snapshot(value)`。
 - **深比较与 `dirty`**：变化检测与 `dirty` 比较按内容递归对比 `Map`（键值逐项）与 `Set`（成员），用 `Object.is` 比较 `Date` 时间戳（两个无效日期视为相等）；`File`、`Blob` 及其他非普通对象按引用比较，替换为新实例时会被识别为变化。

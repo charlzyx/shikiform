@@ -16,7 +16,7 @@ import { useWatch } from '../hooks/use-watch'
 export type ScopeFields<T, TRoot = T, TRow = never> = {
   Field: <N extends FieldPath<T>, C extends ComponentType<any> = ComponentType<any>, D extends ComponentType<any> = ComponentType<any>>(
     props: CheckedFieldProps<T, N, C, D, TRoot, TRow>,
-  ) => ReactNode
+  ) => React.ReactElement | null
   ObjectField: <N extends FieldPath<T>>(props: {
     name: N
     visible?: FieldProps['visible']
@@ -24,20 +24,20 @@ export type ScopeFields<T, TRoot = T, TRow = never> = {
     readOnly?: FieldProps['readOnly']
     omit?: FieldProps['omit']
     children?: ReactNode | ((scope: ScopeFields<NonNullable<PathValue<T, N & string>>, TRoot, TRow>) => ReactNode)
-  }) => ReactNode
+  }) => React.ReactElement
   ArrayField: (<N extends ArrayPath<T>, C extends ComponentType<any> = ComponentType<any>>(props: {
     name: N
     rowKey?: string
     component?: ArrayContainerSlot<C>
     virtualScroll?: { height: number; rowHeight?: number; overscan?: number }
     children?: (row: ArrayKey & ScopeFields<ArrayItemOf<T, N & string>, TRoot, ArrayItemOf<T, N & string>>) => ReactNode
-  }) => ReactNode) & { Row: (props: RowScopeProps) => ReactNode }
+  }) => React.ReactElement) & { Row: (props: RowScopeProps) => React.ReactElement }
   TreeField: <N extends ArrayPath<T>>(props: {
     name: N
     childrenKey?: string
     rowKey?: string
     children: (node: TreeNodeRender & ScopeFields<ArrayItemOf<T, N & string>, TRoot, ArrayItemOf<T, N & string>>) => ReactNode
-  }) => ReactNode
+  }) => React.ReactElement
 }
 
 /**
@@ -51,7 +51,7 @@ export type TypedForm<T, TRoot = T> = ScopeFields<T, TRoot> & {
   useField: <N extends FieldPath<T>>(name: N, options?: UseFieldOptions<PathValue<T, N & string>>) => FieldBinding<PathValue<T, N & string>>
   useArrayField: (<N extends ArrayPath<T>>(name: N, opts?: { rowKey?: string }) => ArrayHandle<ArrayItemOf<T, N & string>>) & (() => ArrayHandle<unknown>)
   useWatch: <S>(select: (d: Draft<TRoot>) => S) => S
-  Watch: <S>(props: { select: (d: Draft<TRoot>) => S; children: (value: S) => ReactNode }) => ReactNode
+  Watch: <S>(props: { select: (d: Draft<TRoot>) => S; children: (value: S) => ReactNode }) => React.ReactElement
   /**
    * Same `createForm`, with `T` already fixed, so `fields` still decides which `omit: true` paths are optional
    * on submit. `createForm<T>(options)` does not: its submit type is `T`.

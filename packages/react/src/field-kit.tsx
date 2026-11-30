@@ -113,7 +113,7 @@ function mergeKit(parent: ResolvedKit | null, spec: FieldKitSpec): ResolvedKit {
  * </FieldKit>
  * ```
  */
-export function FieldKit({ children, ...spec }: FieldKitSpec & { children?: ReactNode }) {
+export function FieldKit({ children, ...spec }: FieldKitSpec & { children?: ReactNode }): React.ReactElement {
   const parent = useContext(FieldKitContext)
   return <FieldKitContext.Provider value={mergeKit(parent, spec)}>{children}</FieldKitContext.Provider>
 }

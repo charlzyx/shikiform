@@ -33,6 +33,27 @@ describe('enumItems / prettyType', () => {
 })
 
 describe('useSuggestion', () => {
+  it('reports a synchronous search failure and recovers on the next keyword', async () => {
+    vi.useFakeTimers()
+    const failure = new Error('offline')
+    const { result } = renderHook(() => useSuggestion({ debounce: 0, fetch: (keyword) => {
+      if (keyword === 'first') throw failure
+      return [{ label: keyword, value: keyword }]
+    } }))
+    act(() => result.current.search('first'))
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    expect(result.current).toMatchObject({ error: failure, loading: false })
+    act(() => result.current.search('second'))
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    expect(result.current).toMatchObject({ error: undefined, loading: false, options: [{ label: 'second', value: 'second' }] })
+  })
+
+  it('makes remembered selections visible immediately', () => {
+    const { result } = renderHook(() => useSuggestion({ fetch: () => [] }))
+    act(() => result.current.remember([{ label: 'Previous choice', value: 8 }]))
+    expect(result.current.labelOf(8)).toBe('Previous choice')
+  })
+
   it('debounces, keeps only the newest answer, and remembers picked labels', async () => {
     vi.useFakeTimers()
     const calls: string[] = []
@@ -70,6 +91,17 @@ const AREA: Record<string, CascaderOption[]> = {
 }
 
 describe('useLazyCascader', () => {
+  it('settles loading after a synchronous root failure and can load again on re-enable', async () => {
+    const root = [{ label: 'Root', value: 1 }]
+    const load = vi.fn(() => root).mockImplementationOnce(() => { throw new Error('offline') })
+    const { result, rerender } = renderHook(({ enabled }) => useLazyCascader({ load, enabled }), { initialProps: { enabled: true } })
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    expect(result.current.options).toEqual([])
+    rerender({ enabled: false })
+    rerender({ enabled: true })
+    await waitFor(() => expect(result.current.options).toEqual(root))
+  })
+
   it('loads the root, then each ancestor level of an echoed value', async () => {
     const load = vi.fn(async (path: Array<string | number>) => AREA[JSON.stringify(path)] ?? [])
     const { result } = renderHook(() => useLazyCascader({ load, paths: [['110000', '11000000', '110105']] }))

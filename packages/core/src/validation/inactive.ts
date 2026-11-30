@@ -1,5 +1,6 @@
 import type { Scheduler } from '../effects/scheduler'
 import type { FlagName } from '../state/flags'
+import type { FieldModel } from '../state/field-model'
 import type { FieldStore } from '../state/field-store'
 import type { Notifier } from '../state/notifier'
 
@@ -7,6 +8,7 @@ import type { Notifier } from '../state/notifier'
 export interface InactiveHost {
   deps: { notifier: Notifier; scheduler: Scheduler; store: FieldStore<any> }
   schemaByPath: Map<string, string[]>
+  discardInflight(field: FieldModel): void
   setErrors(path: string, messages: string[]): void
   setWarnings(path: string, messages: string[]): void
   afterErrorChange(path: string, flush?: boolean): void
@@ -29,12 +31,16 @@ export function noteFlagChange(host: InactiveHost, path: string, names: readonly
   }
   for (const name of names) scheduler.markDirty(`${path}:${name}`)
   // `omit` still validates. Only the three gates clear errors.
-  if (names.some((name) => name === 'visible' || name === 'disabled' || name === 'readOnly')) clearInactiveErrors(host, path)
+  if (names.some((name) => name !== 'omit')) {
+    store.validationVersion++
+    clearInactiveErrors(host, path)
+  }
 }
 
 function clearOne(host: InactiveHost, fieldPath: string): void {
   const field = host.deps.store.get(fieldPath)
   if (!field || host.deps.store.acceptsValidation(fieldPath)) return
+  host.discardInflight(field)
   if (!field.errors.length && !field.warnings.length && !field.schemaErrors.length && !field.externalErrors.length) return
   host.setErrors(fieldPath, [])
   host.setWarnings(fieldPath, [])
@@ -45,7 +51,7 @@ function clearOne(host: InactiveHost, fieldPath: string): void {
 }
 
 /** Drop messages on `path` and descendants that are hidden, disabled, or read-only. */
-export function clearInactiveErrors(host: InactiveHost, path: string): void {
+function clearInactiveErrors(host: InactiveHost, path: string): void {
   const store = host.deps.store
   if (path && !hasDescendants(store, path)) {
     clearOne(host, path)

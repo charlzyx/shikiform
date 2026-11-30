@@ -9,7 +9,7 @@ const IdPrefixContext = createContext('')
  * Internal prefix for field DOM ids. `<Form>` and shadow drafts provide it.
  * Not a public component: two forms on one page must not share `id="email"`.
  */
-export function IdPrefixProvider({ prefix, children }: { prefix: string; children: ReactNode }) {
+export function IdPrefixProvider({ prefix, children }: { prefix: string; children: ReactNode }): React.ReactElement {
   return <IdPrefixContext.Provider value={prefix}>{children}</IdPrefixContext.Provider>
 }
 

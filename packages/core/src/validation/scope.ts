@@ -41,6 +41,7 @@ export function resetOverlaps(scope: ValidateScope | undefined, resetPath?: stri
 export interface RunResult {
   errors: FieldError[]
   values: unknown
+  validationVersion: number
   enumVersion: number
   resetVersion: number
   rowVersion: number

@@ -17,7 +17,7 @@ import { collectSchemaIssues, groupSchemaIssues, isStandardSchema, recordToIssue
 import { liveScope, mergeSchemaScope, resetOverlaps, scopeTest, validateScope, type RunResult, type ValidateScope, type ValidationPass } from './scope'
 import { AsyncAttempts } from './async-attempt'
 import { ignoreRejection, isPromise, settleUnlessAborted, valueUnlessAborted } from './settle'
-import { clearInactiveErrors, noteFlagChange, type InactiveHost } from './inactive'
+import { noteFlagChange, type InactiveHost } from './inactive'
 import { movedRowPaths, reindexSchemaPaths, SnapshotRows } from './row-paths'
 import { syncSchemaMessages } from './publish-schema'
 
@@ -92,6 +92,14 @@ export class Validator {
     return out
   }
 
+  setRules(field: FieldModel, rules: FieldModel['rules']): boolean {
+    if (deepEqual(field.rules, rules)) return false
+    field.rules = rules.slice()
+    this.store.validationVersion++
+    field.abort?.abort()
+    return true
+  }
+
   /** A flag changed. See {@link noteFlagChange}. */
   noteFlags(path: string, names: readonly FlagName[]): void {
     noteFlagChange(this as unknown as InactiveHost, path, names)
@@ -139,6 +147,7 @@ export class Validator {
     if (!path) this.latestFull = record
     const values = store.values
     this.snapshotRows = rows
+    const validationVersion = store.validationVersion
     const enumVersion = store.enumVersion
     const resetVersion = this.resetVersion
     const superseded = () => signal?.aborted || gen !== this.validateGen
@@ -155,7 +164,7 @@ export class Validator {
     notifier.emit()
     const scoped = (errors = this.errors()): RunResult => {
       const includes = live.filter()
-      return { errors: errors.filter(({ path }) => includes(path)), values, enumVersion, resetVersion, warnings,
+      return { errors: errors.filter(({ path }) => includes(path)), values, validationVersion, enumVersion, resetVersion, warnings,
         rowVersion: this.rowVersion, current: gen === this.validateGen, gen }
     }
     try {
@@ -221,14 +230,15 @@ export class Validator {
     if (!signal.aborted) await this.waitAsync(signal)
     for (let pass = 0; pass < SETTLE_PASSES && !signal.aborted; pass++) {
       let result = await valueUnlessAborted(this.run(undefined, signal), signal)
-      while (result && !result.current && this.latestFull?.promise && this.latestFull.gen > result.gen) {
+      while (result && result.gen !== this.validateGen && this.latestFull?.promise && this.latestFull.gen > result.gen) {
         result = await valueUnlessAborted(this.latestFull.promise, signal)
       }
       if (!result || signal.aborted) break
       if (!sameValues(result.values, this.store.values)) continue
+      if (result.validationVersion !== this.store.validationVersion) continue
       if (result.resetVersion !== this.resetVersion) continue
       if (this.deps.options.enumPolicy === 'error' && result.enumVersion !== this.store.enumVersion) continue
-      if (result.current) return finish(result.errors)
+      if (result.gen === this.validateGen) return finish(result.errors)
     }
     return finish(null)
   }
@@ -290,8 +300,9 @@ export class Validator {
     const value = getAt(values, path)
     const ctx = this.buildCtx(path, value, this.deps.readPos(path) ?? undefined, values, ac.signal)
     // `level: 'warning'` rules report to `$warnings` / `binding.warnings`: shown, never blocking submit.
-    const rules = field.rules.filter((rule) => rule.level !== 'warning')
-    const warnRules = field.rules.filter((rule) => rule.level === 'warning')
+    const activeRules = field.rules
+    const rules = activeRules.filter((rule) => rule.level !== 'warning')
+    const warnRules = activeRules.filter((rule) => rule.level === 'warning')
     if (options.enumPolicy === 'error' && field.enumOptions && !optionIncludes(field.enumOptions, value)) {
       const enumMessage = this.message('enum', { path, value, options: field.enumOptions })
       rules.push({ validator: () => enumMessage })
@@ -371,7 +382,12 @@ export class Validator {
       return apply(extra)
     })()
     this.trackInflight(task, ac, submitSignal)
-    return task
+    const result = await task
+    // Submit retries its full snapshot. A scoped or on-change check still owes this field its new verdict.
+    if (!result && !submitSignal && field.rules !== activeRules && field.asyncSeq === seq && live()) {
+      return this.validateOne(path, field, values, undefined, warnings)
+    }
+    return result
   }
 
   /**
@@ -550,11 +566,6 @@ export class Validator {
     syncSchemaMessages(this.deps, previous, next, (path) => this.markChain(path, 'errors'), reindex)
   }
 
-  /** Clear messages on `path` and descendants that no longer validate. */
-  clearInactive(path: string): void {
-    clearInactiveErrors(this as unknown as InactiveHost, path)
-  }
-
   /** `level: 'warning'` messages of one field (`$warnings`, `binding.warnings`). They never block `canSubmit`. */
   setWarnings(path: string, messages: string[]): void {
     const field = this.store.get(path)
@@ -605,18 +616,8 @@ export class Validator {
 
   /** Drop external messages on `path`, its ancestors (root included) and descendants. Called when a value changes. */
   clearExternalAround(path: string): void {
-    for (const [fieldPath, field] of this.store.fields) {
-      if (!field.externalErrors.length) continue
-      const related = !fieldPath || fieldPath === path || fieldPath.startsWith(path + '.') || path.startsWith(fieldPath + '.')
-      if (!related) continue
-      field.externalErrors = []
-      this.afterErrorChange(fieldPath, false)
-    }
-  }
-
-  /** Drop external messages on `path` and descendants (every field for no path). */
-  clearExternalUnder(path?: string): void {
-    this.clearExternalWhere(scopeTest(path))
+    const under = scopeTest(path)
+    this.clearExternalWhere((fieldPath) => under(fieldPath) || !fieldPath || path.startsWith(fieldPath + '.'))
   }
 
   private clearExternalWhere(inScope: (path: string) => boolean): void {
@@ -633,7 +634,7 @@ export class Validator {
     const { scheduler } = this.deps
     if (scheduler.writes.stageAction(() => this.clearAll(path))) return
     if (path) path = normalizePath(path)
-    this.clearExternalUnder(path)
+    this.clearExternalWhere(scopeTest(path))
     this.clearSchemaMessages(path)
     for (const [fieldPath] of this.store.fields) {
       if (path && fieldPath !== path && !fieldPath.startsWith(path + '.')) continue

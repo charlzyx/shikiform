@@ -1,8 +1,9 @@
 import type { Draft, MoveResult, Pos } from '@shikiform/core/internal'
-import { deepEqual, ShikiUsageError } from '@shikiform/core/internal'
-import { useCallback, useContext, useMemo, useRef, useSyncExternalStore } from '../compat/react-compat'
+import { ShikiUsageError } from '@shikiform/core/internal'
+import { useCallback, useContext, useMemo, useRef } from '../compat/react-compat'
 import { TreeContext, useRequiredForm, useScope } from '../context'
 import { useFieldGroupRegistration } from '../field-group'
+import { useOwnMessages, useStructureVersion } from './use-structure'
 import { resolveName } from './resolve-name'
 import { useDragProps, type DragProps } from './drag'
 import { useWatch } from './use-watch'
@@ -91,7 +92,7 @@ export function useTreeField(name?: string, opts?: TreeOptions): TreeHandle<unkn
   // unchanged sibling elements; this node re-renders when its own record or position changes.
   const tree = useTreeAt(treePath, options, name != null)
   const nodePath = name == null ? scope.path : ''
-  const own = useOwnMessages(nodePath || null)
+  const own = useOwnMessages(form, nodePath || null)
   const record = useWatch(useCallback((d: Draft<any>) => (nodePath ? form.query(nodePath).$value : undefined), [form, nodePath]))
   const pos = scope.pos as Pos | undefined
   const posRef = useRef(pos)
@@ -119,15 +120,10 @@ export function useTreeField(name?: string, opts?: TreeOptions): TreeHandle<unkn
 export function useTreeAt(path: string | null, opts?: TreeOptions, subscribe = true): TreeHandle<unknown> {
   const form = useRequiredForm(path ? `the tree '${path}'` : 'useTreeField()')
   if (path) form.registerTree(path, opts)
-  const version = useSyncExternalStore(
-    (onStoreChange) => (path && subscribe ? form.subscribeStructure(path, onStoreChange) : () => {}),
-    () => (path && subscribe ? form.getStructureVersion(path) : 0),
-    () => (path && subscribe ? form.getStructureVersion(path) : 0),
-  )
-  void version
+  useStructureVersion(form, subscribe ? path : null)
   const value = path ? form.getValue(path as never) as unknown : undefined
   const dragProps = useDragProps<Pos>(path ?? '', (from, to) => { if (path) form.moveTree(path, from, to) }, (pos) => pos.join('.'), toPos)
-  const messages = useOwnMessages(subscribe ? path : null)
+  const messages = useOwnMessages(form, subscribe ? path : null)
   const at = path ?? ''
   // One identity per form + path (design/API-CONVENTIONS.md §1).
   const ops = useMemo(() => ({
@@ -147,28 +143,6 @@ export function useTreeAt(path: string | null, opts?: TreeOptions, subscribe = t
     dragProps,
   }
 }
-
-/** This path's own messages. Subscribes to that path only, so a descendant edit does not re-render. */
-function useOwnMessages(path: string | null): { errors: readonly string[]; warnings: readonly string[] } {
-  const form = useRequiredForm(path ? `the tree '${path}'` : 'useTreeField()')
-  const cache = useRef(NO_MESSAGES)
-  const read = () => {
-    if (!path) return NO_MESSAGES
-    const binding = form.binding(path)
-    const prev = cache.current
-    if (deepEqual(prev.errors, binding.errors) && deepEqual(prev.warnings, binding.warnings)) return prev
-    const next = { errors: binding.errors, warnings: binding.warnings }
-    cache.current = next
-    return next
-  }
-  return useSyncExternalStore(
-    (onStoreChange) => (path ? form.subscribePath(path, onStoreChange) : () => {}),
-    read,
-    read,
-  )
-}
-
-const NO_MESSAGES = { errors: [] as readonly string[], warnings: [] as readonly string[] }
 
 function toPos(raw: string): Pos | undefined {
   const pos = raw.split('.').map(Number)

@@ -6,10 +6,10 @@
 import { readFile, readdir } from 'node:fs/promises'
 import path from 'node:path'
 import { transformWithEsbuild } from 'vite'
+import { demoId, docsRoot as DOCS, previewBlocks } from './demo-shared.mjs'
 
-const DOCS = path.resolve(import.meta.dirname, '../content/docs')
-const SITE_UI = path.resolve(import.meta.dirname, '../ui/index.ts')
-
+const SITE_UI = path.resolve(import.meta.dirname, '../ui')
+const SITE_PACKAGE = path.resolve(import.meta.dirname, '../../package.json')
 
 /** 扫描教程练习文件：01-start → { starter, solution }。 */
 async function tutorialPairs(locale = '') {
@@ -76,54 +76,18 @@ async function mdxFiles(dir, prefix = '') {
   return files
 }
 
-/** 提取一份 mdx 里所有 preview 围栏源码（顺序与 remark 插件一致）。 */
-async function previewFences(relative) {
-  const text = await readFile(path.join(DOCS, relative), 'utf8')
-  const fences = []
-  let inFence = false
-  let fenceChar = ''
-  let lang = ''
-  let meta = ''
-  let collected = []
-  for (const line of text.split('\n')) {
-    const open = line.match(/^(`{3,}|~{3,})\s*([\w-]+)?\s*(.*)$/)
-    if (open && !inFence) {
-      inFence = true
-      fenceChar = open[1][0]
-      lang = open[2] ?? ''
-      meta = open[3] ?? ''
-      collected = []
-      continue
-    }
-    if (inFence && line.trimEnd().startsWith(fenceChar.repeat(3))) {
-      inFence = false
-      if (['tsx', 'jsx'].includes(lang) && /(?:^|\s)preview(?:\s|$)/.test(meta)) fences.push(collected.join('\n'))
-      continue
-    }
-    if (inFence) collected.push(line)
-  }
-  return fences
-}
-
-/** demo id（与 src/mdx/demo-shared.mjs 一致）。 */
-const demoId = (file, index) => `demo-${file.replace(/[^a-z\d_-]/gi, '-')}-${index}`
-
-/** Sätteri 插件拿到绝对路径；这里按相对路径注册，先过同一个字符白名单再拼前缀。 */
-function registeredId(relative, index) {
-  const prefix = demoId(path.join(DOCS), 0).replace(/-0$/, '-')
-  const flat = demoId(relative, 0).replace(/^demo-/, '').replace(/-0$/, '')
-  return `${prefix}${flat}-${index}`
-}
-
 export function shikiformDemoImports() {
   const virtualId = 'virtual:shikiform-demo-imports'
   const resolved = '\0' + virtualId
   const loaders = DEMO_IMPORTS.map((name) => `  ${JSON.stringify(name)}: () => import(${JSON.stringify(name)}),`).join('\n')
   return {
     name: 'shikiform-demo-imports',
-    resolveId(source) {
+    async resolveId(source, importer) {
       if (source === virtualId) return resolved
-      if (source === '@site/ui') return SITE_UI
+      if (source === '@site/ui') return path.join(SITE_UI, 'index.ts')
+      if (source.startsWith('@ui-sdk/') && (importer === resolved || importer?.startsWith(SITE_UI + path.sep))) {
+        return this.resolve(source, SITE_PACKAGE, { skipSelf: true })
+      }
     },
     load(source) {
       if (source !== resolved) return
@@ -143,56 +107,33 @@ export function loadImport(name) {
  * Demo island 自己按 id 取组件（client:load 的 props 只能序列化字符串，函数传不进去），
  * 服务端同一份映射保证 SSR 直出。
  */
-export function shikiformDemoComponentMap() {
-  const virtualId = 'virtual:shikiform-demo-components'
-  const resolved = '\0' + virtualId
-  return {
-    name: 'shikiform-demo-component-map',
-    resolveId(source) {
-      if (source === virtualId) return resolved
-    },
-    async load(source) {
-      if (source !== resolved) return
-      const entries = []
-      const ids = []
-      for (const relative of await mdxFiles(DOCS)) {
-        (await previewFences(relative)).forEach((code, index) => {
-          const id = registeredId(relative, index)
-          ids.push(id)
-          // 字面量 import：Vite/Rolldown 能静态分析并各自分包
-          entries.push(id)
-        })
-      }
-      if (entries.length === 0) return 'export default {}\n'
-      const imports = entries.map((_, index) => `import c${index} from '?shikiform-demo=${ids[index]}.tsx';`).join('\n')
-      const body = entries.map((_, index) => `  ${JSON.stringify(ids[index])}: c${index},`).join('\n')
-      return `${imports}\n\nexport default {\n${body}\n}\n`
-    },
-  }
-}
-
 export function shikiformPreviews() {
   const modules = new Map()
-  // 懒扫描：Rolldown 的 worker 线程各自持有插件实例，buildStart 不保证在
-  // 每个线程都跑过；load 里自己保证扫描恰好一次。
+  const componentMap = 'virtual:shikiform-demo-components'
   let scanned
   const ensureModules = () => (scanned ??= (async () => {
     for (const relative of await mdxFiles(DOCS)) {
-      const fences = await previewFences(relative)
-      fences.forEach((code, index) => modules.set(registeredId(relative, index), { code, relative }))
+      const file = path.join(DOCS, relative)
+      const blocks = previewBlocks(await readFile(file, 'utf8'))
+      blocks.forEach((node, index) => modules.set(demoId(file, index), { code: node.value, relative }))
     }
   })())
   return {
     name: 'shikiform-previews',
     enforce: 'pre',
-    buildStart() {
-      void ensureModules()
-    },
     resolveId(source) {
+      if (source === componentMap) return '\0' + componentMap
       const match = source.match(/^(.*)\?shikiform-demo=(demo-[\w-]+)\.tsx$/)
       if (match) return '\0' + match[2]
     },
     async load(id) {
+      if (id === '\0' + componentMap) {
+        await ensureModules()
+        const ids = [...modules.keys()]
+        const imports = ids.map((key, i) => `import c${i} from '?shikiform-demo=${key}.tsx';`)
+        const entries = ids.map((key, i) => `  ${JSON.stringify(key)}: c${i},`)
+        return [...imports, 'export default {', ...entries, '}'].join('\n')
+      }
       if (!id.startsWith('\0demo-')) return
       await ensureModules()
       const entry = modules.get(id.slice(1))

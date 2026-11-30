@@ -99,7 +99,7 @@ export function runSubmit<T, TSubmit = T>(form: FormInstance<T, TSubmit>, handle
  * `omit` still renders: the value is left out of submit only.
  * A field declared on the form, or given `$rules` / `registerField`, still validates when this component is not rendered.
  */
-export function Form<T, TSubmit = T>({ form, children, onSubmit, onInvalid, onSubmitError, id, kit, ...rest }: FormProps<T, TSubmit>) {
+export function Form<T, TSubmit = T>({ form, children, onSubmit, onInvalid, onSubmitError, id, kit, ...rest }: FormProps<T, TSubmit>): React.ReactElement {
   const ref = useRef<HTMLFormElement>(null)
   const prefix = useAutoIdPrefix(id)
   // A failed submit / validate focuses the first errored field (after FormTab / FormCollapse / FormStep switched).
@@ -260,7 +260,7 @@ export function Field<
   N extends FieldPath<TScope> = FieldPath<TScope>,
   C extends ComponentType<any> = ComponentType<any>,
   D extends ComponentType<any> = ComponentType<any>,
->({ name, children, ...options }: CheckedFieldProps<TScope, N, C, D>) {
+>({ name, children, ...options }: CheckedFieldProps<TScope, N, C, D>): React.ReactElement | null {
   // Sugar over the hook: everything <Field> does is reachable through useField(name, options).
   const field = useNamedField<PathValue<TScope, N & string>>(String(name), options, true)
   if (!field.visible) return null
@@ -307,7 +307,7 @@ export function ObjectField<TScope = any>({
   /** Leave this object out of submit. Nested keys go with it; children read `omit` as true and `false` cannot opt them back in. */
   omit?: boolean
   children?: ReactNode
-}) {
+}): React.ReactElement {
   const form = useRequiredForm(`<ObjectField name="${String(name)}">`)
   const scope = useScope()
   const path = resolveName(form, scope, String(name))
@@ -354,7 +354,7 @@ function ArrayFieldImpl<TScope = any, C extends ComponentType<any> = ComponentTy
   virtualScroll?: { height: number; rowHeight?: number; overscan?: number }
   /** One row. Optional when `component` renders the rows itself (`ArrayTable` columns). */
   children?: (row: { index: number; key: string }) => ReactNode
-}) {
+}): React.ReactElement {
   const array = useArrayField(String(name), { rowKey })
   const { keys } = array
   const getItemKey = useMemo(() => (index: number) => keys[index]?.key ?? index, [keys])
@@ -409,7 +409,7 @@ const ArrayRow = memo(function ArrayRow({ path, index, itemKey, render }: {
  * Mark the nearest array for {@link useArrayField} (`path` is absolute). `<ArrayField>` renders it; use it in a custom
  * array component built on `useArrayField(name)`.
  */
-export function ArrayScope({ path, rowKey, children }: { path: string; rowKey?: string; children?: ReactNode }) {
+export function ArrayScope({ path, rowKey, children }: { path: string; rowKey?: string; children?: ReactNode }): React.ReactElement {
   const value = useMemo(() => ({ path, rowKey }), [path, rowKey])
   return <ArrayContext.Provider value={value}>{children}</ArrayContext.Provider>
 }
@@ -428,7 +428,7 @@ export function TreeScope({
   childrenKey?: string
   rowKey?: string
   children?: ReactNode
-}) {
+}): React.ReactElement {
   const value = useMemo(() => ({ path, childrenKey, rowKey }), [path, childrenKey, rowKey])
   return <TreeContext.Provider value={value}>{children}</TreeContext.Provider>
 }
@@ -454,7 +454,7 @@ export function RowScope({
   itemKey,
   pos,
   children,
-}: RowScopeProps) {
+}: RowScopeProps): React.ReactElement {
   const at = index ?? (pos ? (pos[pos.length - 1] ?? -1) : -1)
   const posKey = pos?.join('.')
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -493,11 +493,10 @@ export function TreeField<TScope = any>({
   childrenKey?: string
   rowKey?: string
   children: (node: TreeNodeRender) => ReactNode
-}) {
+}): React.ReactElement {
   const tree = useTreeField(String(name), { childrenKey, rowKey })
   const identMap = useRef(new WeakMap<object, string>())
   const identSeq = useRef(0)
-  const cache = useRef(new Map<string, TreeFrameCache>())
   const resolvedChildrenKey = childrenKey ?? 'children'
   const resolvedRowKey = rowKey ?? 'id'
   const ctx: TreeFrameCtx = {
@@ -510,15 +509,14 @@ export function TreeField<TScope = any>({
   }
   return (
     <TreeScope path={tree.treePath} childrenKey={childrenKey} rowKey={rowKey}>
-      {frameList(tree.value, [], ctx, cache.current)}
+      {frameList(tree.value, [], ctx)}
     </TreeScope>
   )
 }
 
 /** One node. Re-renders only when its key, position, subtree shape, or the row render function changes. */
 const TreeNodeFrame = memo(function TreeNodeFrame(props: TreeFrameProps) {
-  const cache = useRef(new Map<string, TreeFrameCache>())
-  const children = frameList(props.childNodes, props.pos, props, cache.current)
+  const children = frameList(props.childNodes, props.pos, props)
   return (
     <RowScope path={props.path} index={props.index} itemKey={props.itemKey} pos={props.pos}>
       {props.render({
@@ -535,8 +533,6 @@ const TreeNodeFrame = memo(function TreeNodeFrame(props: TreeFrameProps) {
   prev.itemKey === next.itemKey &&
   prev.posKey === next.posKey &&
   prev.path === next.path &&
-  prev.index === next.index &&
-  prev.depth === next.depth &&
   prev.childSig === next.childSig &&
   prev.render === next.render &&
   prev.childrenKey === next.childrenKey &&
@@ -564,27 +560,16 @@ interface TreeFrameProps extends TreeFrameCtx {
   childNodes: unknown[]
 }
 
-interface TreeFrameCache {
-  sig: string
-  posKey: string
-  render: (node: TreeNodeRender) => ReactNode
-  element: ReactNode
-}
-
-/** Child frames. An unchanged subtree is the same element, so React skips it. */
-function frameList(nodes: unknown[], parentPos: readonly number[], ctx: TreeFrameCtx, cache: Map<string, TreeFrameCache>): ReactNode {
+/** React.memo compares each node's path and subtree before invoking its renderer. */
+function frameList(nodes: unknown[], parentPos: readonly number[], ctx: TreeFrameCtx): ReactNode {
   if (!nodes.length) return null
-  const seen = new Set<string>()
-  const frames = nodes.map((nodeObj, index) => {
+  return nodes.map((nodeObj, index) => {
     const pos: Pos = [...parentPos, index]
     const posKey = pos.join('.')
     const itemKey = treeNodeKey(nodeObj, ctx.rowKey, posKey, ctx.identMap, ctx.identSeq)
-    seen.add(itemKey)
     const childNodes = treeChildList(nodeObj, ctx.childrenKey)
     const childSig = treeChildSig(childNodes, pos, ctx)
-    const hit = cache.get(itemKey)
-    if (hit && hit.sig === childSig && hit.posKey === posKey && hit.render === ctx.render) return hit.element
-    const element = (
+    return (
       <TreeNodeFrame
         key={itemKey}
         treePath={ctx.treePath}
@@ -603,11 +588,7 @@ function frameList(nodes: unknown[], parentPos: readonly number[], ctx: TreeFram
         childNodes={childNodes}
       />
     )
-    cache.set(itemKey, { sig: childSig, posKey, render: ctx.render, element })
-    return element
   })
-  for (const key of cache.keys()) if (!seen.has(key)) cache.delete(key)
-  return frames
 }
 
 function treeChildList(node: unknown, childrenKey: string): unknown[] {
@@ -659,7 +640,7 @@ export interface WatchProps<T = any, S = unknown> {
  * Render `children` with the current selector value. Same selectors and typing as {@link useWatch}:
  * reads `<Form>` context or an explicit `form` prop (`typed(form).Watch` binds `form` automatically).
  */
-export function Watch<T = any, S = unknown>({ form, select, children }: WatchProps<T, S>) {
+export function Watch<T = any, S = unknown>({ form, select, children }: WatchProps<T, S>): React.ReactElement {
   const value = form ? useWatch<T, S>(form, select) : useWatch<T, S>(select)
   return <>{children(value)}</>
 }

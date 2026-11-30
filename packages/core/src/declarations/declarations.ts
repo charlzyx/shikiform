@@ -1,5 +1,4 @@
 import { asOptions, toEnumBinding, type EnumBinding, type EnumOption } from '../enum/enum-source'
-import { deepEqual } from '../shared/equal'
 import { normalizePath, parentPath } from '../shared/path'
 import { FLAG_NAMES, type FlagName } from '../state/flags'
 import { normalizeUiSpec, type FieldModel } from '../state/field-model'
@@ -81,11 +80,11 @@ export class Declarations {
     field.declaration = undefined
     if (field.declaredRules !== undefined) {
       field.declaredRules = undefined
-      if (!field.rulesFromEffect && field.jsxRules === undefined) field.rules = []
+      if (!field.rulesFromEffect && field.jsxRules === undefined) this.validator.setRules(field, [])
     }
     if (field.declaredRequired !== undefined) {
       field.declaredRequired = undefined
-      if (!field.requiredFromEffect && field.jsxRequired === undefined) field.required = false
+      if (!field.requiredFromEffect && field.jsxRequired === undefined) this.store.setRequired(field, false)
     }
     const cleared: FlagName[] = []
     for (const name of FLAG_NAMES) {
@@ -143,15 +142,13 @@ export class Declarations {
     const rules = rulesFromSpec(spec, field.declaredRules ?? field.rules, `fields['${path}']`)
     if (rules) {
       field.declaredRules = rules.slice()
-      if (!field.rulesFromEffect && field.jsxRules === undefined && !deepEqual(field.rules, rules)) {
-        field.rules = rules.slice()
+      if (!field.rulesFromEffect && field.jsxRules === undefined && this.validator.setRules(field, rules)) {
         this.notifier.bumpPath(path)
       }
     }
     if (spec.required !== undefined) {
       field.declaredRequired = spec.required
-      if (!field.requiredFromEffect && field.jsxRequired === undefined && field.required !== spec.required) {
-        field.required = spec.required
+      if (!field.requiredFromEffect && field.jsxRequired === undefined && this.store.setRequired(field, spec.required)) {
         this.notifier.bumpPath(path)
       }
     }
@@ -164,14 +161,11 @@ export class Declarations {
     const rules = rulesFromSpec(spec, field.rules, `<Field name="${path}">`)
     if (rules && !field.rulesFromEffect) {
       field.jsxRules = rules.slice()
-      if (!deepEqual(field.rules, rules)) {
-        field.rules = rules.slice()
-      }
+      this.validator.setRules(field, rules)
     }
     if (spec.required !== undefined && !field.requiredFromEffect) {
       field.jsxRequired = spec.required
-      if (field.required !== spec.required) {
-        field.required = spec.required
+      if (this.store.setRequired(field, spec.required)) {
         this.notifier.bumpPath(path)
       }
     }
@@ -205,16 +199,14 @@ export class Declarations {
           : template?.rules !== undefined
             ? normalizeRules(template.rules, `fields['${path}']`)
             : []
-      if (!deepEqual(field.rules, next)) {
-        field.rules = next
+      if (this.validator.setRules(field, next)) {
         this.notifier.bumpPath(path)
       }
     }
     if (restoreRequired && !field.requiredFromEffect) {
       const template = this.templateSpec(path)
       const next = field.declaredRequired !== undefined ? field.declaredRequired : (template?.required ?? false)
-      if (field.required !== next) {
-        field.required = next
+      if (this.store.setRequired(field, next)) {
         this.notifier.bumpPath(path)
       }
     }
@@ -352,8 +344,7 @@ export class Declarations {
     this.applyUi(field, spec, 'template')
     if (spec.rules !== undefined && !field.rulesFromEffect && field.declaredRules === undefined && field.jsxRules === undefined) {
       const rules = normalizeRules(spec.rules, `fields['${path}']`)
-      if (!deepEqual(field.rules, rules)) {
-        field.rules = rules
+      if (this.validator.setRules(field, rules)) {
         this.notifier.bumpPath(path)
       }
     }
@@ -362,9 +353,8 @@ export class Declarations {
       !field.requiredFromEffect &&
       field.declaredRequired === undefined &&
       field.jsxRequired === undefined &&
-      field.required !== spec.required
+      this.store.setRequired(field, spec.required)
     ) {
-      field.required = spec.required
       this.notifier.bumpPath(path)
     }
   }

@@ -384,8 +384,7 @@ export class StateWriter {
   private setRequired(path: string, required: boolean): boolean {
     const field = this.deps.store.ensure(path)
     field.requiredFromEffect = true
-    if (field.required === required) return false
-    field.required = required
+    if (!this.deps.store.setRequired(field, required)) return false
     this.deps.notifier.bumpPath(path)
     this.deps.scheduler.markDirty(`${path}:required`)
     return true
@@ -394,8 +393,7 @@ export class StateWriter {
   private setRules(path: string, rules: Rule[]): boolean {
     const field = this.deps.store.ensure(path)
     field.rulesFromEffect = true
-    if (deepEqual(field.rules, rules)) return false
-    field.rules = rules.slice()
+    if (!this.deps.validator.setRules(field, rules)) return false
     this.deps.notifier.bumpPath(path)
     this.deps.scheduler.markDirty(`${path}:rules`)
     return true

@@ -112,9 +112,10 @@ export function useLazyCascader(options: UseLazyCascaderOptions): LazyCascaderAp
       return
     }
     setLoading(true)
+    const loadRoot = async () => loadRef.current([])
     const run: CascaderRun = {
       pending: new Map(),
-      ready: Promise.resolve(loadRef.current([])).then((root) => {
+      ready: loadRoot().then((root) => {
         if (active.current !== run) return
         tree.current = root.map(clone)
         bump()
@@ -214,7 +215,8 @@ export function useCascaderLabels(options: UseCascaderLabelsOptions): CascaderLa
   useEffect(() => {
     if (!needsTree || key === seen.current) return
     seen.current = key
-    void tree.ensure(paths)
+    // A failed background echo leaves the raw codes visible, as it does on initial mount.
+    void tree.ensure(paths).catch(() => {})
   })
   const labels = list.map((path, index) => {
     const loaded = needsTree ? tree.labelsOf(paths[index]!) : []

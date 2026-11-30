@@ -33,23 +33,22 @@ export interface SuggestionApi {
  * `Suggestion` in `@shikiform/antd` binds it to a field through a searchable Select.
  */
 export function useSuggestion(options: UseSuggestionOptions): SuggestionApi {
-  const fetchRef = useRef(options.fetch)
-  fetchRef.current = options.fetch
-  const debounce = options.debounce ?? 300
-  const minLength = options.minLength ?? 1
+  const optionsRef = useRef(options)
+  optionsRef.current = options
   const [state, setState] = useState<{ keyword: string; options: EnumOption[]; loading: boolean; error: unknown }>({
     keyword: '',
     options: [],
     loading: false,
     error: undefined,
   })
-  const remembered = useRef(new Map<string, EnumOption>())
+  const [remembered, setRemembered] = useState(() => new Map<string, EnumOption>())
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const abort = useRef<AbortController | null>(null)
   const seq = useRef(0)
 
   useEffect(
     () => () => {
+      seq.current++
       if (timer.current) clearTimeout(timer.current)
       abort.current?.abort()
     },
@@ -58,6 +57,7 @@ export function useSuggestion(options: UseSuggestionOptions): SuggestionApi {
 
   const search = useCallback(
     (keyword: string) => {
+      const { debounce = 300, minLength = 1 } = optionsRef.current
       const ticket = ++seq.current
       if (timer.current) clearTimeout(timer.current)
       abort.current?.abort()
@@ -67,30 +67,30 @@ export function useSuggestion(options: UseSuggestionOptions): SuggestionApi {
         return
       }
       setState((prev) => ({ ...prev, keyword, loading: true, error: undefined }))
-      timer.current = setTimeout(() => {
+      timer.current = setTimeout(async () => {
         const controller = new AbortController()
         abort.current = controller
-        Promise.resolve(fetchRef.current(keyword, { signal: controller.signal })).then(
-          (list) => {
-            if (ticket !== seq.current) return
-            setState({ keyword, options: list.slice(), loading: false, error: undefined })
-          },
-          (error) => {
-            if (ticket !== seq.current) return
-            setState((prev) => ({ ...prev, loading: false, error }))
-          },
-        )
+        try {
+          const list = await optionsRef.current.fetch(keyword, { signal: controller.signal })
+          if (ticket === seq.current) setState({ keyword, options: list.slice(), loading: false, error: undefined })
+        } catch (error) {
+          if (ticket === seq.current) setState((prev) => ({ ...prev, loading: false, error }))
+        }
       }, debounce)
     },
-    [debounce, minLength],
+    [],
   )
 
   const remember = useCallback((picked: readonly EnumOption[]) => {
-    for (const option of picked) remembered.current.set(keyOf(option.value), option)
+    setRemembered(previous => {
+      const next = new Map(previous)
+      for (const option of picked) next.set(keyOf(option.value), option)
+      return next
+    })
   }, [])
 
   const merged = [...state.options]
-  for (const option of remembered.current.values()) {
+  for (const option of remembered.values()) {
     if (!merged.some((item) => keyOf(item.value) === keyOf(option.value))) merged.push(option)
   }
   const labelOf = (value: unknown) => merged.find((item) => keyOf(item.value) === keyOf(value))?.label

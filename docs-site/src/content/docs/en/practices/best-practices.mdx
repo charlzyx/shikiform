@@ -358,7 +358,7 @@ Do not rely on development errors for control flow, and fix every development wa
 | Invalid `$enum` / `$rules` / whole `$componentProps` | Throws `ShikiUsageError` | Ignores write and preserves previous valid state |
 | Invalid array index or array ops on non-array value | Throws `ShikiUsageError` | Ignores write and protects existing value |
 | Duplicate unnamed `<Field name="x">` | Warns once via `console.warn` | Zero runtime overhead |
-| **Always throws (Dev & Prod)** | `ShikiCycleError`, cyclic values, path writes with `.`/`[`/`]` in quoted keys | **Still throws** to prevent corruption or stack overflow |
+| **Always throws (Dev & Prod)** | `ShikiCycleError`, path writes with `.`/`[`/`]` in quoted keys | **Still throws** to prevent corruption or stack overflow |
 
 > If a plain object key contains `.`, `[`, or `]`, replace the parent object instead of writing through a quoted path string: `form.setValue('extra', { ...form.getValue('extra'), 'a.b': v })`.
 
@@ -427,7 +427,7 @@ useEffect(() => {
 
 - `initialValues`, `reset(values)`, and `validate()` deep-copy plain objects, arrays, `Date`, `Map`, and `Set` while preserving references for `File`, `Blob`, custom class instances, functions, and React elements.
 - `deepEqual` and `dirty` compare `File` / `Blob` by reference (replacing a file marks the field dirty) and compare `Map` / `Set` by contents.
-- Build `FormData` inside `onSubmit(values)` when uploading files, and keep form values acyclic (`ShikiUsageError` on cycles in both dev and prod).
+- Build `FormData` inside `onSubmit(values)` when uploading files, and convert cyclic references to IDs before serializing form values as JSON.
 
 ```ts
 // Recommended: keep File in form state and build FormData on submit

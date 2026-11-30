@@ -1,7 +1,7 @@
 import { engineOf } from '@shikiform/core/internal'
 import { setAt } from '@shikiform/core/internal'
 import type { EffectDef, FieldPath, FormInstance, FormOptions, PathValue } from '@shikiform/core/internal'
-import { safeClone, useCallback, useEffect, useRef, useState, useSyncExternalStore } from '../compat/react-compat'
+import { safeClone, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from '../compat/react-compat'
 import { useForm } from './use-form'
 
 /**
@@ -245,7 +245,6 @@ export function useQueryTable<TValues, TParams = TValues, TRow = unknown, TExtra
   )
   void version
 
-  const submitted = useRef<TParams | null>(null)
   const pageRef = useRef(1)
   const sizeRef = useRef(sizeDefault)
   const sortRef = useRef<QuerySort[]>([])
@@ -256,43 +255,39 @@ export function useQueryTable<TValues, TParams = TValues, TRow = unknown, TExtra
   requestRef.current = options.request
   const bump = useRef(0)
 
-  const readParams = useCallback((): TParams => {
-    const paramsOf = options.params
-    if (typeof paramsOf === 'function') return (paramsOf as (values: TValues) => TParams)(form.values)
+  const readParams = (): TParams => {
+    if (typeof options.params === 'function') return (options.params as (values: TValues) => TParams)(form.values)
     if (typeof options.params === 'string' && options.params) return form.getValue(options.params as never) as TParams
     return form.values as unknown as TParams
-  }, [form, options.params])
-  const readRef = useRef(readParams)
-  readRef.current = readParams
-
-  const [queryKey, setQueryKey] = useState<readonly unknown[]>(['idle'])
-  const queryFn = useCallback((ctx: { signal: AbortSignal }) => {
-    return requestRef.current({
-      params: (submitted.current ?? readRef.current()) as TParams,
-      page: pageRef.current,
-      pageSize: sizeRef.current,
-      sorter: sortRef.current,
-      filters: filtersRef.current,
-      signal: ctx.signal,
-    })
-  }, [])
-
-  const runQuery = options.useQuery ?? useBuiltinQuery
-  const queried = runQuery({
-    queryKey,
-    queryFn,
-    placeholderData: (previous) => previous,
-  })
-
+  }
   const page = Number(form.getValue(pagePath as never) ?? 1)
   const pageSize = Number(form.getValue(sizePath as never) ?? sizeDefault)
   pageRef.current = page
   sizeRef.current = pageSize
   const selectedKeys = asKeys(form.getValue(selectedPath as never))
+  const tableId = useId()
+  const captureQuery = (params: TParams, nextPage: number, nextSize: number) => {
+    const sorter = sortRef.current
+    const filters = filtersRef.current
+    const token = mode === 'client' ? 'filters' : `${nextPage}:${nextSize}`
+    return {
+      key: ['shikiform-query', tableId, stable(params), token, bump.current, stable(sorter), stable(filters)],
+      args: { params, page: nextPage, pageSize: nextSize, sorter, filters },
+    }
+  }
+  const [query, setQuery] = useState(() => captureQuery(readParams(), page, pageSize))
+  const submitted = useRef(query.args.params)
+  const queryFn = useCallback((ctx: { signal: AbortSignal }) =>
+    requestRef.current({ ...query.args, signal: ctx.signal }), [query])
+  const runQuery = options.useQuery ?? useBuiltinQuery
+  const queried = runQuery({ queryKey: query.key, queryFn, placeholderData: (previous) => previous })
 
+  const previousMode = useRef(mode)
   useEffect(() => {
-    submitted.current = readRef.current()
-    setQueryKey(['shikiform-query', stable(submitted.current), mode === 'client' ? 'filters' : `${pageRef.current}:${sizeRef.current}`, 0])
+    if (previousMode.current === mode) return
+    previousMode.current = mode
+    submitted.current = readParams()
+    setQuery(captureQuery(submitted.current, page, pageSize))
   }, [mode])
 
   const full = queried.data?.data ?? []
@@ -317,8 +312,7 @@ export function useQueryTable<TValues, TParams = TValues, TRow = unknown, TExtra
     sizeRef.current = nextSize
     if (mode === 'client' && kind === 'page') return
     if (force) bump.current += 1
-    const token = mode === 'client' ? 'filters' : `${nextPage}:${nextSize}`
-    setQueryKey(['shikiform-query', stable(params), token, bump.current, stable(sortRef.current), stable(filtersRef.current)])
+    setQuery(captureQuery(params, nextPage, nextSize))
   }
 
   const applyTable = (nextSort: QuerySort[] | null, nextFilters: QueryFilters | null) => {
@@ -336,7 +330,7 @@ export function useQueryTable<TValues, TParams = TValues, TRow = unknown, TExtra
       // A different filter is a different result set: an old selection could name rows the user no longer sees (#3).
       form.setValue(selectedPath as never, [] as never)
     }
-    publish(1, sizeRef.current, submitted.current ?? readRef.current(), 'filters')
+    publish(1, sizeRef.current, submitted.current, 'filters')
   }
 
   // Latest implementations. The public methods below are created once and call through this ref,
@@ -358,7 +352,7 @@ export function useQueryTable<TValues, TParams = TValues, TRow = unknown, TExtra
           return
         }
       }
-      const params = readRef.current()
+      const params = readParams()
       const currentSize = sizeRef.current
       form.setValue(pagePath as never, 1 as never)
       form.setValue(selectedPath as never, [] as never)
@@ -373,16 +367,16 @@ export function useQueryTable<TValues, TParams = TValues, TRow = unknown, TExtra
       if (form.getValue(pagePath as never) == null) form.setValue(pagePath as never, 1 as never)
       form.setValue(selectedPath as never, [] as never)
       const nextSize = Number(form.getValue(sizePath as never) ?? sizeDefault)
-      publish(1, nextSize, readRef.current(), 'filters', true)
+      publish(1, nextSize, readParams(), 'filters', true)
     },
     refresh: () => {
-      publish(pageRef.current, sizeRef.current, submitted.current ?? readRef.current(), 'filters', true)
+      publish(pageRef.current, sizeRef.current, submitted.current, 'filters', true)
     },
     onPageChange: (nextPage: number, nextSize?: number) => {
       const size = nextSize ?? sizeRef.current
       form.setValue(pagePath as never, nextPage as never)
       form.setValue(sizePath as never, size as never)
-      publish(nextPage, size, submitted.current ?? readRef.current(), 'page')
+      publish(nextPage, size, submitted.current, 'page')
     },
     setSelectedKeys: (keys: string[]) => {
       form.setValue(selectedPath as never, keys as never)

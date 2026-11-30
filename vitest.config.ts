@@ -1,13 +1,12 @@
 import path from 'node:path';
-import { demoImports } from './docs-site/src/bridge/playground/imports';
 // @ts-expect-error 无类型声明的 .mjs Vite 插件
-import { shikiformTutorials } from './docs-site/src/mdx/shikiform-vite.mjs';
+import { shikiformDemoImports, shikiformTutorials } from './docs-site/src/mdx/shikiform-vite.mjs';
 import { defineConfig } from 'vitest/config';
 
 const alias = (name: string, file: string) => ({ find: new RegExp(`^${name.replace('/', '\\/')}$`), replacement: path.resolve(file) })
 
 export default defineConfig({
-  plugins: [demoImports(), shikiformTutorials()],
+  plugins: [shikiformDemoImports(), shikiformTutorials()],
   resolve: {
     alias: [
       // docs-site 有自己的 node_modules/react（Astro island 需要）；

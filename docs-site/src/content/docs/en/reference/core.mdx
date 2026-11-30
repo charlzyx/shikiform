@@ -38,7 +38,7 @@ validate<P extends FieldPath<T>>(path: P): Promise<PathValue<T, P>>
 validate<const Paths extends readonly FieldPath<T>[]>(paths: Paths): Promise<ValidatePick<T, Paths>>
 ```
 
-On success it resolves the values current when the call finishes. No path is `getSubmitValues()` (that submit type). One path is its `PathValue` (returned even when that path is omitted; descendants omitted only by that path stay, and a descendant's own `omit` is removed). An array of paths is a nested object of only those paths (`ValidatePick`). The result is a copy: plain objects, arrays, `Date`, `Map`, and `Set` are copied, while class instances, functions, and React elements keep the same reference. Editing it does not write back. In development, mutating the `getValue` view throws `ShikiUsageError`. It rejects `FieldError[]`, and a form-level `validate` throw rejects as-is. See the [API overview](/en/api).
+On success it resolves the values current when the call finishes. No path is `getSubmitValues()` (that submit type). One path is its `PathValue` (returned even when that path is omitted; descendants omitted only by that path stay, and a descendant's own `omit` is removed). An array of paths is a nested object of only those paths (`ValidatePick`). When the pick includes an array or its ancestor and a path within one of its elements, the array keeps its original indexes and omitted elements that were not picked leave holes. Picking the array alone removes omitted elements and shifts later elements forward. The result is a copy: plain objects, arrays, `Date`, `Map`, and `Set` are copied, while class instances, functions, and React elements keep the same reference. Editing a copied plain object or array does not write back. In development, mutating the `getValue` view throws `ShikiUsageError`. It rejects `FieldError[]`, and a form-level `validate` throw rejects as-is. See the [API overview](/en/api).
 
 ```ts
 const values = await form.validate()
@@ -83,7 +83,7 @@ const effects = defineEffects<{ qty: number; total: number }>(({ reaction }) => 
 
 ## Value copying and equality
 
-Form values must be acyclic: passing cyclic references to `createForm` or write APIs throws `ShikiUsageError` in both development and production.
+Copies of plain objects, arrays, maps and sets can preserve cycles. Convert cyclic references to IDs before submitting to a JSON API.
 
 - **Initial values and baselines**: `initialValues`, `reset(values)`, and `validate()` share the same form-value copy semantics — plain objects (preserving own keys such as `__proto__` without mutating prototypes), arrays, `Date`, `Map`, and `Set` are deep-copied, while `File`, `Blob`, custom class instances, functions, symbols, and React elements keep their references. Use `snapshot(value)` when you need a `structuredClone`-compatible copy for `postMessage` or IndexedDB.
 - **Deep equality and `dirty`**: Change detection and `dirty` compare `Map` and `Set` by contents, compare `Date` timestamps with `Object.is`, and compare `File`, `Blob`, and other non-plain class instances by reference.

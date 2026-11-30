@@ -161,14 +161,14 @@ export function useShadowFormOver<TValues = Record<string, any>, TContext = unkn
       initialValues = explicitInit as TValues
     } else if (addMode) {
       if (typeof current.add === 'object' && current.add !== null) {
-        initialValues = clonePlain(current.add) as TValues
+        initialValues = safeClone(current.add) as TValues
       } else if (current.initialValues !== undefined) {
-        initialValues = clonePlain(current.initialValues)
+        initialValues = safeClone(current.initialValues)
       } else {
         initialValues = {} as TValues
       }
     } else if (current.initialValues !== undefined) {
-      initialValues = clonePlain(current.initialValues)
+      initialValues = safeClone(current.initialValues)
     } else {
       initialValues = forked?.initialValues as TValues | undefined
     }
@@ -261,7 +261,7 @@ export function useShadowFormOver<TValues = Record<string, any>, TContext = unkn
           setState((prev) => ({
             ...prev,
             loading: false,
-            form: build(clonePlain(loaded) as TValues, loaded !== undefined),
+            form: build(safeClone(loaded) as TValues, loaded !== undefined),
           }))
         } catch (error) {
           if (ticket !== seq.current) return
@@ -276,7 +276,7 @@ export function useShadowFormOver<TValues = Record<string, any>, TContext = unkn
         submitting: false,
         context,
         target,
-        form: build(clonePlain(init) as TValues | undefined, init !== undefined),
+        form: build(safeClone(init) as TValues | undefined, init !== undefined),
       })
     },
     [build, snapshotTarget],
@@ -416,8 +416,4 @@ function mergeFields(
     if (spec !== undefined) out[key] = out[key] ? { ...out[key], ...spec } : spec
   }
   return out
-}
-
-function clonePlain<T>(value: T): T {
-  return safeClone(value)
 }

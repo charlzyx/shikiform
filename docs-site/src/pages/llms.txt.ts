@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import type { APIRoute } from "astro";
 import { llmsRoute } from "@cloudflare/nimbus-docs/agent-endpoints";
 
 export const prerender = true;
@@ -35,12 +34,9 @@ const HEADER = `# ShikiForm
 
 `;
 
-const index = llmsRoute();
-
-export const GET: APIRoute = async (context) => {
-  const response = await index.GET(context);
-  if (!response.ok) return response;
-  const agents = publicAgents(readFileSync(path.resolve(process.cwd(), "..", "AGENTS.md"), "utf8"));
-  const pages = await response.text();
-  return new Response(`${HEADER}${agents.trimEnd()}\n\n---\n\n${pages}`, { headers: response.headers });
-};
+export const { GET } = llmsRoute({
+  body(pages) {
+    const agents = publicAgents(readFileSync(path.resolve(process.cwd(), "..", "AGENTS.md"), "utf8"));
+    return `${HEADER}${agents.trimEnd()}\n\n---\n\n${pages}`;
+  },
+});

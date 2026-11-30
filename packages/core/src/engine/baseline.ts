@@ -99,6 +99,7 @@ export class Baseline {
       field.edited = false
       field.validating = false
       field.warningValidating = false
+      field.asyncSeq++
       field.abort?.abort()
       notifier.bumpPath(field.path)
     }

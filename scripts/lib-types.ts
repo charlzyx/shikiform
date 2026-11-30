@@ -1,5 +1,7 @@
 import { createForm, defineEffects, Field, useForm, useQueryTable } from '@shikiform/react'
 import { createForm as createCoreForm, type FormInstance } from '@shikiform/core'
+import { engineOf } from '@shikiform/core/internal'
+import { useSubmit } from '@shikiform/react/internal'
 
 const form = createForm<{ rows: { name: string }[] }>({
   initialValues: { rows: [] },
@@ -19,4 +21,5 @@ const built: Built = [createForm, defineEffects, Field, useForm, createCoreForm,
 const instance: FormInstance<{ rows: { name: string }[] }> = form
 void form
 void built
-void instance
+void engineOf(instance)
+void useSubmit

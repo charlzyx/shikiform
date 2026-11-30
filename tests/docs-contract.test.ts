@@ -73,6 +73,14 @@ describe('packed docs contract inputs', () => {
     expect(sources.find((source) => source.file.endsWith('/01-start.tsx'))?.sha256).toBe(createHash('sha256').update(app).digest('hex'))
   })
 
+  it('indexes live and preview blocks in source order with distinct IDs for similar paths', async () => {
+    // @ts-expect-error The site builds its Markdown plugins as ESM JavaScript.
+    const { demoId, previewBlocks } = await import('../docs-site/src/mdx/demo-shared.mjs')
+    const text = ['````tsx live', 'const ticks = "```"', '````', '~~~jsx preview', '42', '~~~'].join('\n')
+    expect(previewBlocks(text).map((block: { value: string }) => block.value)).toEqual(['const ticks = "```"', '42'])
+    expect(demoId('guide/a/b.mdx', 0)).not.toBe(demoId('guide/a-b.mdx', 0))
+  })
+
   it('includes the README tsx sample when checking the real docs directory', () => {
     const sources = JSON.parse(execFileSync(process.execPath, [script, '--list'], { encoding: 'utf8' })) as Array<{ source: string }>
     expect(sources.some((source) => source.source.startsWith('README.md:'))).toBe(true)

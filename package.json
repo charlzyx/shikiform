@@ -37,7 +37,7 @@
     "@types/react-dom": "^19.2.2",
     "@vitejs/plugin-react": "^4.7.0",
     "dayjs": "^1.11.23",
-    "happy-dom": "^20.14.6",
+    "happy-dom": "^21.0.4",
     "immer": "^11.2.9",
     "jsdom": "^29.0.0",
     "react": "^19.3.1",

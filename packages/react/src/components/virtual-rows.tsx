@@ -23,7 +23,7 @@ export function VirtualRows({
   overscan?: number
   getItemKey?: (index: number) => string | number
   children: (index: number) => ReactNode
-}) {
+}): React.ReactElement {
   const parentRef = useRef<HTMLDivElement>(null)
   const [scrollTop, setScrollTop] = useState(0)
   const onScroll = useCallback((event: UIEvent<HTMLDivElement>) => {

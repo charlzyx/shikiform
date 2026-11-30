@@ -33,6 +33,28 @@ function form() {
 }
 
 describe('validate resolves submit-shaped values', () => {
+  it('omits original array elements independently of mixed numeric and non-numeric field registration order', () => {
+    function* permutations(paths: string[]): Generator<string[]> {
+      if (!paths.length) {
+        yield []
+        return
+      }
+      for (const [index, path] of paths.entries()) {
+        const rest = paths.filter((_, position) => position !== index)
+        for (const tail of permutations(rest)) yield [path, ...tail]
+      }
+    }
+
+    const initialValues = { '1': ['A', 'B', 'C'], '2': ['D', 'E', 'F'], '1a': ['G', 'H', 'I'] }
+    for (const order of permutations(['1.0', '1a.0', '2.0', '2.1', '1.1', '1a.1'])) {
+      const engine = createForm({
+        initialValues,
+        fields: Object.fromEntries(order.map((path) => [path, { omit: true }])),
+      })
+      expect(engine.getSubmitValues(), order.join(', ')).toEqual({ '1': ['C'], '2': ['F'], '1a': ['I'] })
+    }
+  })
+
   it('validate() resolves getSubmitValues(), with omit removed', async () => {
     const engine = form()
     const values = await engine.validate()
@@ -95,6 +117,44 @@ describe('validate resolves submit-shaped values', () => {
       rows: [{ name: 'a' }, { secret: 'y' }],
     })
     expect(await engine.validate([])).toEqual({})
+  })
+
+  it('keeps original indexes where selected descendants overlap a compacting array projection', async () => {
+    const engine = createForm({
+      initialValues: {
+        rows: [
+          { name: 'a', secret: 'A', children: ['a0'] },
+          { name: 'b', secret: 'B', children: ['b0', 'b1', 'b2'] },
+          { name: 'c', secret: 'C', children: ['c0', 'c1'] },
+        ],
+      },
+      fields: {
+        'rows.0': { omit: true },
+        'rows.*.secret': { omit: true },
+        'rows.1.children.0': { omit: true },
+        'rows.2.children.0': { omit: true },
+      },
+    })
+
+    const picks = ['rows', 'rows.1.secret', 'rows.1.children.2'] as const
+    for (const ordered of [picks, [picks[2], picks[0], picks[1]], [picks[1], picks[2], picks[0]]] as const) {
+      const { rows } = await engine.validate(ordered)
+      expect(rows).toHaveLength(3)
+      expect(0 in rows).toBe(false)
+      expect(rows[1]).toEqual({ name: 'b', secret: 'B', children: [undefined, 'b1', 'b2'] })
+      expect(0 in rows[1]!.children).toBe(false)
+      expect(rows[2]).toEqual({ name: 'c', children: ['c1'] })
+    }
+    expect(await engine.validate(['rows'])).toEqual({
+      rows: [{ name: 'b', children: ['b1', 'b2'] }, { name: 'c', children: ['c1'] }],
+    })
+    expect(await engine.validate(['rows.0', 'rows'])).toEqual({
+      rows: [
+        { name: 'a', children: ['a0'] },
+        { name: 'b', children: ['b1', 'b2'] },
+        { name: 'c', children: ['c1'] },
+      ],
+    })
   })
 
   it('an omitted path keeps descendants that are omitted only by inheritance', async () => {

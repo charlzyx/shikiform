@@ -15,6 +15,16 @@ type MenuNode = {
 }
 
 describe('<TreeField>', () => {
+  it('rebinds a stable row renderer when the tree path changes and node ids match', () => {
+    const form = createForm({ initialValues: { left: [{ id: 1 }], right: [{ id: 1 }] } })
+    const row = (node: TreeNodeRender) => <output>{node.path}</output>
+    const tree = (name: string) => <Form form={form}><TreeField name={name}>{row}</TreeField></Form>
+    const view = render(tree('left'))
+    expect(view.getByText('left.0')).toBeTruthy()
+    view.rerender(tree('right'))
+    expect(view.getByText('right.0')).toBeTruthy()
+  })
+
   it('recursively renders nested nodes with path, pos, index, key, depth, and null children on leaves', () => {
     const form = createForm<{ menu: MenuNode[] }>({
       initialValues: {

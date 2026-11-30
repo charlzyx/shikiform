@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Field, Form } from '@shikiform/react'
 import { engineOf } from '../packages/core/src/engine/create'
 import { Input } from './fixtures/native-kit'
-import { useQueryTable, type QueryRequestArgs } from '@shikiform/react'
+import { useQueryTable, type QueryHookArgs, type QueryRequestArgs } from '@shikiform/react'
 import { normalizeFilters, normalizeSort } from '../packages/react/src/hooks/use-query-table'
 
 afterEach(() => cleanup())
@@ -41,6 +41,48 @@ function setup() {
 }
 
 describe('useQueryTable paging display', () => {
+  it('gives a shared query cache separate keys for independent tables and stable inputs for retries', async () => {
+    const seen = new Set<string>()
+    let query!: QueryHookArgs<string>
+    const queryHook = (args: QueryHookArgs<string>) => {
+      seen.add(JSON.stringify(args.queryKey))
+      query = args
+      return { data: undefined, isFetching: false }
+    }
+    const first = renderHook(() => useQueryTable({
+      initialValues: { page: 1 }, useQuery: queryHook, request: async ({ page }) => ({ data: [String(page)], total: 2 }),
+    }))
+    const firstQuery = query
+    const second = renderHook(() => useQueryTable({
+      initialValues: { page: 1 }, useQuery: queryHook, request: async () => ({ data: ['another table'], total: 1 }),
+    }))
+    expect(query.queryKey).not.toEqual(firstQuery.queryKey)
+    expect(seen.size).toBe(2)
+    second.unmount()
+    act(() => first.result.current.setPage(2))
+    const ctx = { signal: new AbortController().signal }
+    await expect(firstQuery.queryFn(ctx)).resolves.toMatchObject({ data: ['1'] })
+    await expect(query.queryFn(ctx)).resolves.toMatchObject({ data: ['2'] })
+  })
+
+  it('keeps class instances from a response in the editable rows and reset baseline', async () => {
+    class Amount {
+      constructor(readonly cents: number) {}
+      dollars() { return this.cents / 100 }
+    }
+    const price = new Amount(375)
+    const { result } = renderHook(() => useQueryTable({
+      initialValues: { rows: [] as { price: Amount }[] },
+      rows: 'rows',
+      request: async () => ({ data: [{ price }], total: 1 }),
+    }))
+    await waitFor(() => expect(result.current.data).toHaveLength(1))
+    expect(result.current.form.getValue('rows.0.price')).toBe(price)
+    act(() => result.current.form.reset())
+    expect(result.current.form.getValue('rows.0.price').dollars()).toBe(3.75)
+    expect(result.current.form.dirty).toBe(false)
+  })
+
   it('server paging leaves a caller hidden page and none pageSize unrendered', async () => {
     const request = backend()
     const hook = renderHook(() =>

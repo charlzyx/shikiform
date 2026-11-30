@@ -117,6 +117,21 @@ describe('#34 setErrors / clearErrors', () => {
     expect(form.errors).toEqual([])
   })
 
+  it('clears descendant server errors only when a root replacement commits', () => {
+    const form = createEngine<V>({ initialValues: init })
+    form.setErrors({ username: 'Taken', 'addr.city': 'Invalid' })
+    const before = form.errors
+    const replace = (d: Draft<V>) => { d.$value = { ...init, username: 'grace', addr: { city: '杭州' } } }
+    expect(() => form.batch((d) => {
+      replace(d)
+      throw new Error('cancel')
+    })).toThrow('cancel')
+    expect(form.errors).toEqual(before)
+    form.batch(replace)
+    expect(form.errors).toEqual([])
+    expect(form.canSubmit).toBe(true)
+  })
+
   it('setErrors + $errors; revalidating the field replaces the server message', async () => {
     const form = createEngine<V>({ initialValues: init })
     form.setErrors({ username: '用户名已存在' })

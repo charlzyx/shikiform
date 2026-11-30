@@ -1,13 +1,28 @@
 // @vitest-environment happy-dom
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { useForm } from '@shikiform/react'
+import { defineEffects, useForm } from '@shikiform/react'
 
 afterEach(() => {
   cleanup()
 })
 
 describe('useForm onValuesChange', () => {
+  it('treats reactions during an external values reset as part of the reset', () => {
+    const edited = vi.fn()
+    const effects = [defineEffects<{ price: number; total: number }>(({ reaction }) => {
+      reaction(d => { d.total.$value = 2 * d.price.$value })
+    })]
+    const { result, rerender } = renderHook(({ price }) => useForm({
+      values: { price, total: 0 }, effects, onValuesChange: edited,
+    }), { initialProps: { price: 1 } })
+    rerender({ price: 5 })
+    expect(result.current.values).toEqual({ price: 5, total: 10 })
+    expect(edited).not.toHaveBeenCalled()
+    act(() => result.current.setValue('price', 6))
+    expect(edited).toHaveBeenCalledExactlyOnceWith({ price: 6, total: 12 })
+  })
+
   it('fires on user edits and does not echo back on initial mount or external values reset', () => {
     const onValuesChange = vi.fn()
     const { result, rerender } = renderHook(

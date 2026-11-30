@@ -6,6 +6,7 @@
  * island 的 props 只能序列化，函数传不进去；服务端 Demo 用同一份映射做 SSR 直出。
  * demo id 与 src/mdx/shikiform-vite.mjs 对齐。
  */
+import { fileURLToPath } from 'node:url'
 import { isDemoFence, demoId } from './demo-shared.mjs'
 
 export function shikiformDemoPlugin() {
@@ -17,7 +18,7 @@ export function shikiformDemoPlugin() {
       code(node, context) {
         if (!isDemoFence(node)) return
         const mode = node.meta.match(/preview|live/)[0]
-        const id = demoId(context.fileURL ? decodeURIComponent(context.fileURL.pathname) : 'page', count)
+        const id = demoId(context.fileURL ? fileURLToPath(context.fileURL) : 'page', count)
         const play = node.meta.match(/\bplay=([a-z\d-]+)/)?.[1]
         const attrs = [
           `code={${JSON.stringify(node.value ?? '')}}`,

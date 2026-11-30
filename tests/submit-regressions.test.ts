@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import { createForm, type StandardSchemaV1 } from '@shikiform/core'
+import { createForm, type StandardSchemaV1, type ValidateCtx } from '@shikiform/core'
+import { engineOf } from '@shikiform/core/internal'
 import { fieldErrorsOf } from './field-errors'
 
 function gate() {
@@ -51,6 +52,160 @@ describe('submit validates the values it returns (#6)', () => {
       expect(onValid).toHaveBeenCalledExactlyOnceWith({ name: 'valid' })
     })
   }
+
+  it.each(['required', 'rules', 'visible', 'disabled', 'readOnly'] as const)(
+    'rechecks the current %s setting before delivering a submit verdict', async (setting) => {
+      const entered = gate()
+      const held = gate()
+      const form = createForm({
+        initialValues: { group: { name: '' } },
+        fields: {
+          group: { visible: setting !== 'visible', disabled: setting === 'disabled', readOnly: setting === 'readOnly' },
+          'group.name': { required: setting !== 'required' && setting !== 'rules' },
+        },
+        messages: { required: 'Name required' },
+        validate: async () => {
+          entered.open()
+          await held.promise
+          return {}
+        },
+      })
+      const onValid = vi.fn()
+      const pending = form.submit(onValid)
+      await entered.promise
+      form.batch((d) => {
+        if (setting === 'required') d.group.name.$required = true
+        if (setting === 'rules') d.group.name.$rules = [{ required: true }]
+        if (setting === 'visible') d.group.$visible = true
+        if (setting === 'disabled') d.group.$disabled = false
+        if (setting === 'readOnly') d.group.$readOnly = false
+      })
+      held.open()
+      await expect(pending).rejects.toEqual([{ path: 'group.name', messages: ['Name required'] }])
+      expect(onValid).not.toHaveBeenCalled()
+    },
+  )
+
+  it('releases a pending field validator as soon as its ancestor disables validation', async () => {
+    const entered = gate()
+    const held = gate()
+    let signal: AbortSignal | undefined
+    const form = createForm({
+      initialValues: { group: { name: 'name' } },
+      fields: { 'group.name': { rules: { validator: async (_value: unknown, ctx: ValidateCtx) => {
+        signal = ctx.signal
+        entered.open()
+        await held.promise
+        return 'obsolete'
+      } } } },
+    })
+    const pending = form.submit()
+    await entered.promise
+    try {
+      form.batch((d) => { d.group.$disabled = true })
+      expect(signal?.aborted).toBe(true)
+      await expect(pending).resolves.toEqual({ group: { name: 'name' } })
+      expect(form.canSubmit).toBe(true)
+    } finally {
+      held.open()
+      await pending
+    }
+  })
+
+  it.each(['remove', 'replace', 'mount JSX', 'register declaration'] as const)(
+    '%s cancels only the superseded field rule and submits using the current rules', async (update) => {
+      const started = gate()
+      const held = gate()
+      let signal: AbortSignal | undefined
+      const oldRule = { validator: async (_value: unknown, ctx: ValidateCtx) => {
+        signal = ctx.signal
+        started.open()
+        await held.promise
+        return 'Old error'
+      } }
+      const next = update === 'remove' ? [] : [{ required: true, message: 'Replacement error' }]
+      const form = createForm({
+        initialValues: { code: '', other: '' },
+        fields: { code: { rules: oldRule } },
+      })
+      const onValid = vi.fn()
+      const submitting = form.submit(onValid)
+      // Observe a rejection even if an assertion fails before we await the verdict.
+      const outcome = submitting.then(() => undefined, (error: unknown) => error)
+      try {
+        await started.promise
+        form.batch((d) => {
+          d.other.$rules = [{ minLength: 1 }]
+        })
+        expect(signal?.aborted).toBe(false)
+        if (update === 'mount JSX') engineOf(form).mountJsxField('code', { rules: next })
+        else if (update === 'register declaration') engineOf(form).registerField('code', { rules: next })
+        else {
+          form.batch((d) => { d.code.$rules = [oldRule] })
+          expect(signal?.aborted).toBe(false)
+          form.batch((d) => { d.code.$rules = next })
+        }
+        expect(signal?.aborted).toBe(true)
+        if (update === 'remove') {
+          await expect(submitting).resolves.toEqual({ code: '', other: '' })
+          expect(onValid).toHaveBeenCalledOnce()
+        } else {
+          expect(await outcome).toEqual([{ path: 'code', messages: ['Replacement error'] }])
+          expect(onValid).not.toHaveBeenCalled()
+        }
+      } finally {
+        held.open()
+        await outcome
+      }
+    },
+  )
+
+  it('a scoped validate and a submit waiting for it both see the replacement rule', async () => {
+    const entered = gate()
+    const held = gate()
+    const form = createForm({
+      initialValues: { code: '' },
+      fields: { code: { rules: { validator: async () => {
+        entered.open()
+        await held.promise
+        return 'Old error'
+      } } } },
+    })
+    const check = fieldErrorsOf(form.validate('code'))
+    await entered.promise
+    const submit = fieldErrorsOf(form.submit())
+    try {
+      form.batch((d) => { d.code.$rules = [{ required: true, message: 'Replacement error' }] })
+      const expected = [{ path: 'code', messages: ['Replacement error'] }]
+      expect(await check).toEqual(expected)
+      expect(await submit).toEqual(expected)
+    } finally {
+      held.open()
+      await Promise.all([check, submit])
+    }
+  })
+
+  it('a reset invalidates a scoped validation queued to retry changed rules', async () => {
+    const entered = gate()
+    const held = gate()
+    const form = createForm({
+      initialValues: { code: 'initial' },
+      fields: { code: { rules: { validator: async () => {
+        entered.open()
+        await held.promise
+        return undefined
+      } } } },
+    })
+    const pending = fieldErrorsOf(form.validate('code'))
+    await entered.promise
+    form.batch((d) => {
+      d.code.$rules = [{ validator: () => 'Obsolete after reset' }]
+      form.reset('code')
+    })
+    held.open()
+    await pending
+    expect(form.errors).toEqual([])
+  })
 
   it('does not treat a superseded validate pass as a successful submission', async () => {
     const entered = [gate(), gate()]
@@ -122,6 +277,34 @@ describe('submit validates the values it returns (#6)', () => {
       await newer
       expect(reentered).toBe(true)
       expect(onValid).toHaveBeenCalledExactlyOnceWith({ name: 'valid' })
+    } finally {
+      unsubscribe()
+    }
+  })
+
+  it('adopts a new full validation started by the notification that the first pass finished', async () => {
+    let calls = 0
+    let observedValidating = false
+    let newer: Promise<unknown> | undefined
+    const form = createForm({
+      initialValues: { name: 'unchanged' },
+      validate: async () => {
+        if (++calls === 1) return {}
+        return { name: 'New error' }
+      },
+    })
+    const unsubscribe = form.subscribeMeta(() => {
+      if (form.validating) observedValidating = true
+      else if (observedValidating && calls === 1 && !newer) newer = fieldErrorsOf(form.validate())
+    })
+    try {
+      const onValid = vi.fn()
+      const pending = form.submit(onValid)
+      const errors = [{ path: 'name', messages: ['New error'] }]
+      await expect(pending).rejects.toEqual(errors)
+      expect(onValid).not.toHaveBeenCalled()
+      expect(await newer).toEqual(errors)
+      expect(calls).toBe(2)
     } finally {
       unsubscribe()
     }

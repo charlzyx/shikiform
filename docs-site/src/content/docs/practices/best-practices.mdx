@@ -362,7 +362,7 @@ reaction((d) => {
 | 无效 `$enum` / `$rules` / 整对象 `$componentProps` | 抛 `ShikiUsageError` | 忽略本次写入，保留原有有效状态 |
 | 非法数组下标（负数、小数、非数字）或旧句柄遇到非数组 | 抛 `ShikiUsageError` | 忽略本次写入，保护原数据 |
 | 重复挂载两个无 `ui` 的 `<Field name="x">` | `console.warn` 告警一次 | 无运行时开销 |
-| **始终抛错（Dev & Prod）** | `ShikiCycleError`（联动循环）、循环引用值、路径写入含 `.`/`[`/`]` 的引号键 | **同样抛错**，防止数据损坏或栈溢出 |
+| **始终抛错（Dev & Prod）** | `ShikiCycleError`（联动循环）、路径写入含 `.`/`[`/`]` 的引号键 | **同样抛错**，防止数据损坏或栈溢出 |
 
 > 路径中若对象的键名本身包含 `.`、`[` 或 `]`，不要通过 `setValue("extra['a.b']", v)` 写入，改为更新父对象：`form.setValue('extra', { ...form.getValue('extra'), 'a.b': v })`。
 
@@ -447,10 +447,10 @@ await form.submit(async (values) => {
 ```
 
 ```ts
-// 避免：在表单值中塞入含循环引用的对象（开发与生产均抛 ShikiUsageError）
+// JSON 接口需要无环数据，可用节点 ID 表示回指
 const node: any = { name: 'root' }
 node.self = node
-form.setValue('meta', node) // ShikiUsageError: 表单值不能包含循环引用
+form.setValue('meta', { name: node.name, parent: node.self.name })
 ```
 
 继续阅读：[常见的坑](/practices/pitfalls) · [测试、性能与 SSR](/practices/testing-performance)。

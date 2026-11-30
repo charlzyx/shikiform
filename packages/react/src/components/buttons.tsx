@@ -78,7 +78,7 @@ export type SubmitProps<T = any> = FormSubmitHandlers<T> & ButtonPass & {
  */
 export function Submit<T = any>({
   asChild, children, onSubmit, onInvalid, onSubmitError, onClick, disabled, className, ...rest
-}: SubmitProps<T>) {
+}: SubmitProps<T>): React.ReactElement {
   const options: UseSubmitOptions<T, MouseEvent<HTMLButtonElement>> = { onSubmit, onInvalid, onSubmitError, onClick, disabled }
   const state = useSubmit<T, MouseEvent<HTMLButtonElement>>(options)
   const t = useFormMessage()
@@ -124,7 +124,7 @@ export type ResetProps<T = any> = Omit<ButtonPass, 'onClick'> & {
  * <Reset afterReset={(values) => search(values)} asChild><button>重置</button></Reset>
  * ```
  */
-export function Reset<T = any>({ asChild, children, values, afterReset, onClick, className, disabled, ...rest }: ResetProps<T>) {
+export function Reset<T = any>({ asChild, children, values, afterReset, onClick, className, disabled, ...rest }: ResetProps<T>): React.ReactElement {
   const options: UseResetOptions<T, MouseEvent<HTMLButtonElement>> = { values, afterReset, onClick, disabled }
   const state = useReset<T, MouseEvent<HTMLButtonElement>>(options)
   const t = useFormMessage()

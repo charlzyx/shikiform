@@ -134,7 +134,7 @@ export function setAt<T>(root: T, path: string, value: unknown): T {
   return write(root, 0) as T
 }
 
-export function deleteAt<T>(root: T, path: string): T {
+export function deleteAt<T>(root: T, path: string, keepArrayIndex = false): T {
   const parts = pathSegments(path)
   if (!parts.length) return root
   const write = (node: unknown, index: number): unknown => {
@@ -148,8 +148,8 @@ export function deleteAt<T>(root: T, path: string): T {
         const at = arrayIndex(key)
         // Submit omit compacts an index: the tail shifts. The language `delete` operator
         // leaves a hole (`setIn` + `DELETE`); assigning `undefined` would keep an empty slot.
-        // A non-index property is deleted as a key.
-        if (at !== undefined) removeArrayIndex(copy, at)
+        // A picked descendant can require its original index. Leave a hole in that projection.
+        if (at !== undefined && !keepArrayIndex) removeArrayIndex(copy, at)
         else delete (copy as unknown as Record<string, unknown>)[key]
         return copy
       }
