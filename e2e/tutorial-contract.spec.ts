@@ -2,12 +2,11 @@ import { expect, test, type Page } from '@playwright/test'
 import { copyExample } from './editor'
 import { gotoHydrated } from './hydration'
 
-async function answer(page: Page, route: string, index = 0) {
+async function openTutorial(page: Page, route: string, index = 0) {
   await gotoHydrated(page, route)
   const tutorial = page.locator('.tutorial-play').nth(index)
   await tutorial.scrollIntoViewIfNeeded()
-  await tutorial.getByRole('button', { name: '看答案', exact: true }).click()
-  await expect(tutorial.getByText('参考写法', { exact: true })).toBeVisible()
+  await expect(tutorial.locator('form')).toBeVisible()
   return tutorial
 }
 
@@ -30,7 +29,7 @@ test('typing in the tutorial editor changes the code and leaves the sidebar filt
 })
 
 test('the copied example submits through the public package and can be edited and reset', async ({ page }) => {
-  const tutorial = await answer(page, '/tutorial/1-start', 0)
+  const tutorial = await openTutorial(page, '/tutorial/1-start', 0)
   const form = tutorial.locator('form')
   await form.getByRole('textbox', { name: '姓名' }).fill('Ada')
   await form.getByRole('textbox', { name: '邮箱' }).fill('ada@example.com')
@@ -47,7 +46,7 @@ test('the copied example submits through the public package and can be edited an
 })
 
 test('the tutorial $visible = false skips validation and still submits the email', async ({ page }) => {
-  const tutorial = await answer(page, '/tutorial/2-state-rules', 0)
+  const tutorial = await openTutorial(page, '/tutorial/2-state-rules', 0)
   const form = tutorial.locator('form')
   await form.getByRole('checkbox', { name: '需要联系' }).check()
   await form.getByRole('textbox', { name: '邮箱' }).fill('')
@@ -59,7 +58,7 @@ test('the tutorial $visible = false skips validation and still submits the email
 })
 
 test('array tutorial additions and removals use stable real rows and computed totals are submitted', async ({ page }) => {
-  const tutorial = await answer(page, '/tutorial/3-linkage-array', 2)
+  const tutorial = await openTutorial(page, '/tutorial/3-linkage-array', 2)
   const form = tutorial.locator('form')
   await form.getByRole('button', { name: '添加一行', exact: true }).click()
   await expect(form.locator('fieldset')).toHaveCount(2)
@@ -73,7 +72,7 @@ test('array tutorial additions and removals use stable real rows and computed to
 })
 
 test('Standard Schema works without a private zod adapter', async ({ page }) => {
-  const tutorial = await answer(page, '/tutorial/2-state-rules', 1)
+  const tutorial = await openTutorial(page, '/tutorial/2-state-rules', 1)
   const form = tutorial.locator('form')
   await form.getByRole('textbox', { name: '姓名' }).fill('A')
   await form.getByRole('textbox', { name: '姓名' }).blur()

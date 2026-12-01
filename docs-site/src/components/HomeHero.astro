@@ -16,7 +16,7 @@ const english = language === "en";
 
         <h1 class="sf-hero__title">
           {english ? "A TypeScript form engine" : "式动而形随，"}<br />
-          <span class="sf-hero__accent">{english ? "for your UI" : "无 UI"}</span>{english ? "" : " 的 TypeScript 表单引擎"}
+          <span class="sf-hero__accent">{english ? "for your UI" : "无 UI"}</span>{english ? "" : <> 的 TypeScript <span class="sf-hero__nowrap">表单引擎</span></>}
         </h1>
 
         <p class="sf-hero__desc">
@@ -154,12 +154,15 @@ const english = language === "en";
   .sf-hero__title {
     margin: 0;
     font-family: var(--nb-font-display);
-    font-size: clamp(34px, 4.4vw, 48px);
+    font-size: clamp(30px, 3.2vw, 40px);
     font-weight: 800;
-    line-height: 1.2;
+    line-height: 1.22;
     letter-spacing: -0.015em;
     font-kerning: normal;
     color: var(--nb-foreground);
+  }
+  .sf-hero__nowrap {
+    white-space: nowrap;
   }
   .sf-hero__accent {
     color: var(--sf-cinnabar);

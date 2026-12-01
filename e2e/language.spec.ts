@@ -36,8 +36,8 @@ test('switch languages on a guide and follow English navigation', async ({ page 
   await page.getByRole('link', { name: 'English', exact: true }).click()
   await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Tutorial' }).click()
   await expect(page).toHaveURL(/\/en\/tutorial\/1-start\/?$/)
-  await page.getByRole('button', { name: 'Show solution' }).first().click()
-  await expect(page.getByRole('region', { name: 'Tutorial exercise' }).first().getByText('Solution', { exact: true })).toBeVisible()
+  const tutorial = page.getByRole('region', { name: 'Tutorial example' }).first()
+  await expect(tutorial.getByRole('textbox', { name: 'Email' })).toBeVisible()
   expect(errors).toEqual([])
 })
 

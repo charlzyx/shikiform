@@ -57,6 +57,20 @@
   flex-direction: column;
   gap: 14px;
 }
+.sf-demo__preview form > button:not(.sf-ui-btn--block) {
+  align-self: flex-start;
+}
+.tutorial-play .sf-demo__preview p:has(> label):has(> input, > select, > textarea) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+.tutorial-play .sf-demo__preview p:has(> label):has(> input, > select, > textarea) > label {
+  min-width: 56px;
+  flex-shrink: 0;
+}
 /* Because non-compact FormItems reserve a 22px feedback track at the bottom,
    tighten flex gap on forms with reserved FormItems (22px + 4px = 26px cadence,
    matching Ant Design) while restoring 14px between non-FormItem blocks. */
@@ -67,6 +81,13 @@
 .sf-demo__preview form:has(> .sf-ui-form-item:not(.sf-ui-form-item--compact):not(.sf-ui-form-item--inline):not(.sf-ui-form-item--tight)) > :not(.sf-ui-form-item) + :not(.sf-ui-form-item),
 .sf-ui-dialog-body form:has(> .sf-ui-form-item:not(.sf-ui-form-item--compact):not(.sf-ui-form-item--inline):not(.sf-ui-form-item--tight)) > :not(.sf-ui-form-item) + :not(.sf-ui-form-item) {
   margin-top: 10px;
+}
+/* Grid/row wrappers holding reserved FormItems already include the 22px bottom
+   feedback track; trim the extra 10px gap before a following non-FormItem block
+   (or any sibling when the form uses the 14px default gap) to keep a 26px cadence. */
+.sf-demo__preview form:not(:has(> .sf-ui-form-item:not(.sf-ui-form-item--compact):not(.sf-ui-form-item--inline):not(.sf-ui-form-item--tight))) > div:has(> .sf-ui-form-item:not(.sf-ui-form-item--compact):not(.sf-ui-form-item--inline):not(.sf-ui-form-item--tight)):not(:last-child),
+.sf-demo__preview form:has(> .sf-ui-form-item:not(.sf-ui-form-item--compact):not(.sf-ui-form-item--inline):not(.sf-ui-form-item--tight)) > div:has(> .sf-ui-form-item:not(.sf-ui-form-item--compact):not(.sf-ui-form-item--inline):not(.sf-ui-form-item--tight)):has(+ :not(.sf-ui-form-item)) {
+  margin-bottom: -10px;
 }
 .sf-demo__preview label:not([class*="sf-ui-"]) {
   display: inline-flex;

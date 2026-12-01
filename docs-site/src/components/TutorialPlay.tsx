@@ -1,6 +1,6 @@
 /**
- * TutorialPlay — 教程练习：可编辑的 App.tsx + 「看答案」。
- * 起始代码和参考写法从 preview 虚拟模块取（build 时扫描 _files 生成），
+ * TutorialPlay — 教程可运行示例：直接加载完整参考实现，支持实时编辑与重置。
+ * 源码从 preview 虚拟模块取（build 时扫描 _files 生成），
  * mdx 里只写 <TutorialPlay id="01-start" />。
  */
 import { useMemo, useState } from 'react'
@@ -11,31 +11,21 @@ import { SiteThemeProvider } from '../bridge/theme'
 import tutorialFiles from 'virtual:shikiform-tutorials'
 
 export default function TutorialPlay({ id, english }: { id: string; english?: boolean }) {
-  const [answered, setAnswered] = useState(false)
   const [round, setRound] = useState(0)
   const files = useMemo(
-    () => ({ 'App.tsx': answered ? tutorialFiles[id].solution : tutorialFiles[id].starter }),
-    [answered, id],
+    () => ({ 'App.tsx': tutorialFiles[id].solution || tutorialFiles[id].starter }),
+    [id],
   )
   return (
     <SiteThemeProvider>
       <div className="tutorial-play">
         <Playground
-          key={`${answered ? 'answer' : 'starter'}-${round}`}
+          key={`${id}-${round}`}
           files={files}
           editing
           english={english}
-          label={english ? "Tutorial exercise" : "教程练习"}
-          status={answered ? (english ? 'Solution' : '参考写法') : (english ? 'Starter code' : '起始代码')}
-          actions={
-            <button type="button" className="sf-demo__btn sf-demo__btn--primary" disabled={answered} onClick={() => setAnswered(true)}>
-              {english ? 'Show solution' : '看答案'}
-            </button>
-          }
-          onReset={() => {
-            setAnswered(false)
-            setRound((value) => value + 1)
-          }}
+          label={english ? 'Tutorial example' : '教程示例'}
+          onReset={() => setRound((value) => value + 1)}
         />
       </div>
     </SiteThemeProvider>

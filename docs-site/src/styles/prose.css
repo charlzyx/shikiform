@@ -256,8 +256,9 @@
   vertical-align: top;
   border-bottom: 1px solid var(--nb-border);
 }
-/* Short label cells (状态放哪) should not break in the middle of the phrase. */
-.docs-content :where(td:first-child:not([class])) {
+/* Short non-code label cells (状态放哪) stay unbroken; cells containing code
+   snippets wrap cleanly so explanation columns stay visible without clipping. */
+.docs-content :where(td:first-child:not([class]):not(:has(code))) {
   white-space: nowrap;
   word-break: keep-all;
 }
@@ -268,10 +269,11 @@
   white-space: nowrap;
 }
 
-/* Code in a cell is usually an identifier: keep it whole and let the table
-   scroll rather than break `RateLimit-Remaining` across two lines. */
+/* Allow long JSX / API signatures in table cells to wrap cleanly rather than
+   blowing the table past the content column and clipping description columns. */
 .docs-content :where(td:not([class])) :where(code:not([class])) {
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: break-word;
 }
 
 .docs-content :where(tbody:not([class]) tr:not([class]):last-child td:not([class])) {
