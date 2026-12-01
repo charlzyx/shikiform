@@ -223,9 +223,9 @@ export default function App() {
   return (
     <Card title="商品规格选择" description="按任意顺序点选，自动禁用缺货组合并清理互斥选项" style={{ maxWidth: 520 }}>
       <Form form={form}>
-        <Field name="color" title="颜色" decorator={[FormItem, { layout: 'horizontal' }]} component={[FieldRadioGroup]} />
-        <Field name="storage" title="容量" decorator={[FormItem, { layout: 'horizontal' }]} component={[FieldRadioGroup]} />
-        <Field name="edition" title="版本" decorator={[FormItem, { layout: 'horizontal' }]} component={[FieldRadioGroup]} />
+        <Field name="color" title="颜色" decorator={FormItem} component={[FieldRadioGroup]} />
+        <Field name="storage" title="容量" decorator={FormItem} component={[FieldRadioGroup]} />
+        <Field name="edition" title="版本" decorator={FormItem} component={[FieldRadioGroup]} />
         <Divider />
         <Card variant="muted" padding="sm">
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'center' }}>

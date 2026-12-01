@@ -22,7 +22,7 @@ description: 为同一个字段挂载多个独立控件（如输入框 + 滑块/
 ```tsx preview
 import type { CSSProperties } from 'react';
 import { defineEffects, Form, typed, useField, useForm } from '@shikiform/react';
-import { FieldInput, FormItem, siteKit } from '@site/ui';
+import { FieldInput, siteKit } from '@site/ui';
 
 type Values = { nickname: string };
 
@@ -47,8 +47,8 @@ export default function App() {
   const F = typed(form);
   return (
     <Form form={form} kit={siteKit} id="echo" data-ui-echo-demo="" style={{ maxWidth: 420 }}>
-      <F.Field name="nickname" title="昵称" decorator={[FormItem, { layout: 'horizontal' }]} component={[FieldInput, { placeholder: '超过 8 个字回显变红' }]} />
-      <F.Field name="nickname" ui="echo" title="回显" decorator={[FormItem, { layout: 'horizontal' }]} component={Echo} />
+      <F.Field name="nickname" title="昵称" component={[FieldInput, { placeholder: '超过 8 个字回显变红' }]} />
+      <F.Field name="nickname" ui="echo" title="回显" component={Echo} />
     </Form>
   );
 }
@@ -62,7 +62,7 @@ export default function App() {
 
 ```tsx preview
 import { defineEffects, Form, typed, useForm } from '@shikiform/react';
-import { FieldNumber, FieldSlider, FieldSwitch, FormItem, siteKit } from '@site/ui';
+import { FieldNumber, FieldSlider, FieldSwitch, siteKit } from '@site/ui';
 
 type Values = { budget: number; locked: boolean };
 
@@ -80,9 +80,9 @@ export default function App() {
   const F = typed(form);
   return (
     <Form form={form} kit={siteKit} data-ui-slider-demo="" style={{ maxWidth: 420 }}>
-      <F.Field name="locked" title="锁定滑块" decorator={[FormItem, { layout: 'horizontal' }]} component={FieldSwitch} />
-      <F.Field name="budget" title="预算" required decorator={[FormItem, { layout: 'horizontal' }]} component={[FieldNumber, { min: 0, max: 100 }]} />
-      <F.Field name="budget" ui="slider" title="滑块调节" decorator={[FormItem, { layout: 'horizontal' }]} component={[FieldSlider, { min: 0, max: 100 }]} />
+      <F.Field name="locked" title="锁定滑块" component={FieldSwitch} />
+      <F.Field name="budget" title="预算" required component={[FieldNumber, { min: 0, max: 100 }]} />
+      <F.Field name="budget" ui="slider" title="滑块调节" component={[FieldSlider, { min: 0, max: 100 }]} />
     </Form>
   );
 }

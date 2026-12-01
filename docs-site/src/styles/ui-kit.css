@@ -2281,6 +2281,46 @@
   background: color-mix(in srgb, var(--sf-ui-accent) 36%, transparent);
 }
 
+/* Editable table rows: reserve a compact bottom feedback track so inline cell
+   errors never jump row height or misalign sibling columns. */
+.sf-ui-tbody .sf-ui-tr:has(.sf-ui-input, .sf-ui-select-trigger, .sf-ui-number, .sf-ui-combobox, .sf-ui-datepicker) > .sf-ui-td {
+  position: relative;
+  padding-top: 8px;
+  padding-bottom: 20px;
+  vertical-align: top;
+}
+
+.sf-ui-table--compact .sf-ui-tbody .sf-ui-tr:has(.sf-ui-input, .sf-ui-select-trigger, .sf-ui-number, .sf-ui-combobox, .sf-ui-datepicker) > .sf-ui-td {
+  padding-top: 8px;
+  padding-bottom: 18px;
+}
+
+.sf-ui-tbody .sf-ui-tr:has(.sf-ui-input, .sf-ui-select-trigger, .sf-ui-number, .sf-ui-combobox, .sf-ui-datepicker) > .sf-ui-td:not(:has(.sf-ui-input, .sf-ui-select-trigger, .sf-ui-number, .sf-ui-combobox, .sf-ui-datepicker, .sf-ui-btn)) {
+  padding-top: 13px;
+}
+
+.sf-ui-td > div:has(> .sf-ui-form-error),
+.sf-ui-td:has(> .sf-ui-form-error) {
+  position: relative;
+}
+
+.sf-ui-td .sf-ui-form-error {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 1px);
+  font-size: 11px;
+  line-height: 15px;
+  min-height: 15px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.sf-ui-td:has(> .sf-ui-form-error) > .sf-ui-form-error {
+  left: 10px;
+  top: auto;
+  bottom: 2px;
+}
+
 .sf-ui-tcaption {
   padding: 8px 12px;
   font-size: 12px;
@@ -2378,11 +2418,26 @@
  * FormItem & ReadOnly Preview (ShikiForm connected layer)
  * ============================================================================ */
 .sf-ui-form-item {
+  --sf-ui-feedback-h: 22px;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 4px;
   margin: 0;
   min-width: 0;
+}
+
+/* Reserve a single-line feedback track (4px gap + 18px message) like Ant Design
+   Form.Item so validation errors / warnings / hints appear with 0px layout shift
+   and multi-line messages still expand cleanly without overlapping siblings. */
+.sf-ui-form-item:not(.sf-ui-form-item--compact):not(.sf-ui-form-item--inline):not(.sf-ui-form-item--tight) {
+  padding-bottom: var(--sf-ui-feedback-h);
+}
+
+.sf-ui-form-item:not(.sf-ui-form-item--compact):not(.sf-ui-form-item--inline):not(.sf-ui-form-item--tight):is(
+  [data-feedback],
+  :has(.sf-ui-form-error, .sf-ui-form-warning, .sf-ui-form-desc)
+) {
+  padding-bottom: 0;
 }
 
 .sf-ui-form-item--horizontal {
@@ -2408,6 +2463,10 @@
   gap: 8px;
 }
 
+.sf-ui-form-item--vertical .sf-ui-form-label-row {
+  padding-bottom: 2px;
+}
+
 .sf-ui-form-item--horizontal .sf-ui-form-label-row {
   flex: 0 0 112px;
   justify-content: flex-end;
@@ -2420,15 +2479,17 @@
   align-items: center;
   gap: 4px;
   font-family: var(--sf-ui-font);
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 500;
-  line-height: 1.4;
+  line-height: 20px;
   color: var(--sf-ui-fg);
 }
 
 .sf-ui-form-required {
   color: var(--sf-ui-danger);
+  font-size: 13px;
   font-weight: 600;
+  line-height: 1;
 }
 
 .sf-ui-form-extra {
@@ -2452,26 +2513,42 @@
   margin-top: 6px;
 }
 
+@keyframes sf-ui-feedback-in {
+  from {
+    opacity: 0;
+    transform: translateY(-2px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 .sf-ui-form-desc {
   margin: 0;
   font-size: 12px;
-  line-height: 1.45;
+  line-height: 18px;
+  min-height: 18px;
   color: var(--sf-ui-fg-muted);
 }
 
 .sf-ui-form-error {
   margin: 0;
   font-size: 12px;
-  line-height: 1.45;
+  line-height: 18px;
+  min-height: 18px;
   color: var(--sf-ui-danger);
   font-weight: 450;
+  animation: sf-ui-feedback-in 0.14s var(--sf-ui-ease);
 }
 
 .sf-ui-form-warning {
   margin: 0;
   font-size: 12px;
-  line-height: 1.45;
+  line-height: 18px;
+  min-height: 18px;
   color: var(--sf-ui-warning);
+  animation: sf-ui-feedback-in 0.14s var(--sf-ui-ease);
 }
 
 /* Read-only value presentation */

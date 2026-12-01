@@ -222,9 +222,9 @@ export default function App() {
   return (
     <Card title="SKU selector" description="Pick options in any order; out-of-stock combinations disable automatically" style={{ maxWidth: 520 }}>
       <Form form={form}>
-        <Field name="color" title="Color" decorator={[FormItem, { layout: 'horizontal' }]} component={[FieldRadioGroup]} />
-        <Field name="storage" title="Storage" decorator={[FormItem, { layout: 'horizontal' }]} component={[FieldRadioGroup]} />
-        <Field name="edition" title="Edition" decorator={[FormItem, { layout: 'horizontal' }]} component={[FieldRadioGroup]} />
+        <Field name="color" title="Color" decorator={FormItem} component={[FieldRadioGroup]} />
+        <Field name="storage" title="Storage" decorator={FormItem} component={[FieldRadioGroup]} />
+        <Field name="edition" title="Edition" decorator={FormItem} component={[FieldRadioGroup]} />
         <Divider />
         <Card variant="muted" padding="sm">
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'center' }}>

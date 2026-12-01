@@ -10,7 +10,7 @@ Set `ui` on an additional field control. It shares the value, rules, options and
 ```tsx preview
 import type { CSSProperties } from 'react';
 import { enUS, defineEffects, Form, typed, useField, useForm } from '@shikiform/react';
-import { FieldInput, FormItem, siteKit } from '@site/ui';
+import { FieldInput, siteKit } from '@site/ui';
 
 type Values = { nickname: string };
 
@@ -36,8 +36,8 @@ export default function App() {
   const F = typed(form);
   return (
     <Form form={form} kit={siteKit} id="echo" data-ui-echo-demo="" style={{ maxWidth: 420 }}>
-      <F.Field name="nickname" title="Nickname" decorator={[FormItem, { layout: 'horizontal' }]} component={[FieldInput, { placeholder: "The echo turns red after eight characters" }]} />
-      <F.Field name="nickname" ui="echo" title="Echo" decorator={[FormItem, { layout: 'horizontal' }]} component={Echo} />
+      <F.Field name="nickname" title="Nickname" component={[FieldInput, { placeholder: "The echo turns red after eight characters" }]} />
+      <F.Field name="nickname" ui="echo" title="Echo" component={Echo} />
     </Form>
   );
 }
@@ -49,7 +49,7 @@ Use `d.x.$ui('name')` to change one instance's title, props, visibility, disable
 
 ```tsx preview
 import { enUS, defineEffects, Form, typed, useForm } from '@shikiform/react';
-import { FieldNumber, FieldSlider, FieldSwitch, FormItem, siteKit } from '@site/ui';
+import { FieldNumber, FieldSlider, FieldSwitch, siteKit } from '@site/ui';
 
 type Values = { budget: number; locked: boolean };
 
@@ -68,9 +68,9 @@ export default function App() {
   const F = typed(form);
   return (
     <Form form={form} kit={siteKit} data-ui-slider-demo="" style={{ maxWidth: 420 }}>
-      <F.Field name="locked" title="Lock slider" decorator={[FormItem, { layout: 'horizontal' }]} component={FieldSwitch} />
-      <F.Field name="budget" title="Budget" required decorator={[FormItem, { layout: 'horizontal' }]} component={[FieldNumber, { min: 0, max: 100 }]} />
-      <F.Field name="budget" ui="slider" title="Slider" decorator={[FormItem, { layout: 'horizontal' }]} component={[FieldSlider, { min: 0, max: 100 }]} />
+      <F.Field name="locked" title="Lock slider" component={FieldSwitch} />
+      <F.Field name="budget" title="Budget" required component={[FieldNumber, { min: 0, max: 100 }]} />
+      <F.Field name="budget" ui="slider" title="Slider" component={[FieldSlider, { min: 0, max: 100 }]} />
     </Form>
   );
 }

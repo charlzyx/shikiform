@@ -123,7 +123,7 @@ export default function App() {
         name="level"
         title="Level"
         enum={[{ label: "Gold", value: 'gold' }, { label: "Silver", value: 'silver' }]}
-        decorator={[FormItem, { layout: 'horizontal' }]}
+        decorator={FormItem}
         component={NativeSelect}
       />
       {/* Check options against the array's element type. */}
@@ -131,7 +131,7 @@ export default function App() {
         name="tags"
         title="Interests"
         enum={[{ label: "Math", value: 'math' }, { label: "Poetry", value: 'poetry' }]}
-        decorator={[FormItem, { layout: 'horizontal' }]}
+        decorator={FormItem}
         component={FieldCheckboxGroup}
       />
       {/* Primitive option labels use String(value). */}
@@ -139,7 +139,7 @@ export default function App() {
         name="size"
         title="Size"
         enum={[1, 2, 3]}
-        decorator={[FormItem, { layout: 'horizontal' }]}
+        decorator={FormItem}
         component={FieldRadioGroup}
       />
     </Form>

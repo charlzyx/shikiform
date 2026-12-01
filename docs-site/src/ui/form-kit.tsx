@@ -149,6 +149,7 @@ export interface FormItemProps {
   description?: ReactNode
   layout?: 'vertical' | 'horizontal' | 'inline'
   compact?: boolean
+  reserveSpace?: boolean
   asterisk?: boolean
   extra?: ReactNode
   className?: string
@@ -161,6 +162,7 @@ export function FormItem({
   description,
   layout = 'vertical',
   compact = false,
+  reserveSpace,
   asterisk,
   extra,
   className,
@@ -168,6 +170,8 @@ export function FormItem({
 }: FormItemProps) {
   const d = useFieldDecorator({ label, description, asterisk })
   const hasLabel = !compact && d.label != null && d.label !== false && d.label !== ''
+  const hasFeedback = Boolean(d.descriptionProps || d.errorProps || d.warningProps)
+  const shouldReserve = reserveSpace ?? (!compact && layout !== 'inline')
 
   return (
     <div
@@ -175,10 +179,13 @@ export function FormItem({
       data-invalid={d.invalid ? '' : undefined}
       data-readonly={d.readOnly ? '' : undefined}
       data-disabled={d.disabled ? '' : undefined}
+      data-feedback={hasFeedback ? '' : undefined}
+      data-reserve-space={shouldReserve ? '' : undefined}
       className={cx(
         'sf-ui-form-item',
         `sf-ui-form-item--${layout}`,
         compact && 'sf-ui-form-item--compact',
+        !shouldReserve && 'sf-ui-form-item--tight',
         d.invalid && 'sf-ui-form-item--invalid',
         className,
       )}
@@ -187,12 +194,12 @@ export function FormItem({
       {hasLabel ? (
         <div className="sf-ui-form-label-row">
           <label {...d.labelProps} className="sf-ui-form-label">
-            <span>{d.label}</span>
             {d.required ? (
               <span className="sf-ui-form-required" aria-hidden="true">
                 *
               </span>
             ) : null}
+            <span>{d.label}</span>
           </label>
           {extra ? <span className="sf-ui-form-extra">{extra}</span> : null}
         </div>

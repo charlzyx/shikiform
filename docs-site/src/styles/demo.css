@@ -57,6 +57,17 @@
   flex-direction: column;
   gap: 14px;
 }
+/* Because non-compact FormItems reserve a 22px feedback track at the bottom,
+   tighten flex gap on forms with reserved FormItems (22px + 4px = 26px cadence,
+   matching Ant Design) while restoring 14px between non-FormItem blocks. */
+.sf-demo__preview form:has(> .sf-ui-form-item:not(.sf-ui-form-item--compact):not(.sf-ui-form-item--inline):not(.sf-ui-form-item--tight)),
+.sf-ui-dialog-body form:has(> .sf-ui-form-item:not(.sf-ui-form-item--compact):not(.sf-ui-form-item--inline):not(.sf-ui-form-item--tight)) {
+  gap: 4px;
+}
+.sf-demo__preview form:has(> .sf-ui-form-item:not(.sf-ui-form-item--compact):not(.sf-ui-form-item--inline):not(.sf-ui-form-item--tight)) > :not(.sf-ui-form-item) + :not(.sf-ui-form-item),
+.sf-ui-dialog-body form:has(> .sf-ui-form-item:not(.sf-ui-form-item--compact):not(.sf-ui-form-item--inline):not(.sf-ui-form-item--tight)) > :not(.sf-ui-form-item) + :not(.sf-ui-form-item) {
+  margin-top: 10px;
+}
 .sf-demo__preview label:not([class*="sf-ui-"]) {
   display: inline-flex;
   align-items: center;

@@ -153,7 +153,7 @@ export default function App() {
         name="level"
         title="等级"
         enum={[{ label: '黄金', value: 'gold' }, { label: '白银', value: 'silver' }]}
-        decorator={[FormItem, { layout: 'horizontal' }]}
+        decorator={FormItem}
         component={NativeSelect}
       />
       {/* 数组字段按元素类型检查 */}
@@ -161,7 +161,7 @@ export default function App() {
         name="tags"
         title="兴趣"
         enum={[{ label: '数学', value: 'math' }, { label: '诗歌', value: 'poetry' }]}
-        decorator={[FormItem, { layout: 'horizontal' }]}
+        decorator={FormItem}
         component={FieldCheckboxGroup}
       />
       {/* 原始值：标签就是 String(value) */}
@@ -169,7 +169,7 @@ export default function App() {
         name="size"
         title="尺码"
         enum={[1, 2, 3]}
-        decorator={[FormItem, { layout: 'horizontal' }]}
+        decorator={FormItem}
         component={FieldRadioGroup}
       />
     </Form>
