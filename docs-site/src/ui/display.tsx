@@ -37,6 +37,29 @@ export interface BadgeProps extends HTMLAttributes<HTMLSpanElement> {
   color?: string
 }
 
+const BADGE_TONE_MAP: Record<string, string> = {
+  blue: 'var(--sf-ui-tone-blue)',
+  geekblue: 'var(--sf-ui-tone-blue)',
+  processing: 'var(--sf-ui-tone-blue)',
+  green: 'var(--sf-ui-tone-green)',
+  lime: 'var(--sf-ui-tone-green)',
+  success: 'var(--sf-ui-tone-green)',
+  gold: 'var(--sf-ui-tone-gold)',
+  yellow: 'var(--sf-ui-tone-gold)',
+  warning: 'var(--sf-ui-tone-gold)',
+  orange: 'var(--sf-ui-tone-orange)',
+  volcano: 'var(--sf-ui-tone-orange)',
+  red: 'var(--sf-ui-tone-red)',
+  error: 'var(--sf-ui-tone-red)',
+  cyan: 'var(--sf-ui-tone-cyan)',
+  purple: 'var(--sf-ui-tone-purple)',
+  magenta: 'var(--sf-ui-tone-magenta)',
+  gray: 'var(--sf-ui-tone-gray)',
+  grey: 'var(--sf-ui-tone-gray)',
+  default: 'var(--sf-ui-tone-gray)',
+  '#d9d9d9': 'var(--sf-ui-tone-gray)',
+}
+
 export function Badge({
   variant = 'default',
   dot = false,
@@ -48,11 +71,12 @@ export function Badge({
   children,
   ...rest
 }: BadgeProps) {
-  const customStyle: CSSProperties | undefined = color
+  const resolvedColor = color ? (BADGE_TONE_MAP[color.toLowerCase()] ?? color) : undefined
+  const customStyle: CSSProperties | undefined = resolvedColor
     ? {
-        borderColor: `color-mix(in srgb, ${color} 32%, transparent)`,
-        backgroundColor: `color-mix(in srgb, ${color} 10%, transparent)`,
-        color,
+        borderColor: `color-mix(in srgb, ${resolvedColor} 32%, transparent)`,
+        backgroundColor: `color-mix(in srgb, ${resolvedColor} 12%, transparent)`,
+        color: resolvedColor,
         ...style,
       }
     : style
@@ -64,7 +88,7 @@ export function Badge({
       style={customStyle}
       {...rest}
     >
-      {dot ? <span className="sf-ui-badge-dot" style={color ? { backgroundColor: color } : undefined} aria-hidden="true" /> : null}
+      {dot ? <span className="sf-ui-badge-dot" style={resolvedColor ? { backgroundColor: resolvedColor } : undefined} aria-hidden="true" /> : null}
       <span>{children}</span>
       {closable ? (
         <button

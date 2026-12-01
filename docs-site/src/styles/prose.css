@@ -67,8 +67,10 @@
 }
 
 /* Component boundary — elements with a class attribute are component-owned.
-   Markdown never adds classes to h1–h6 or p; components always do. */
-.docs-content :where(h1, h2, h3, h4, h5, h6, p):where([class]) {
+   Markdown never adds classes to h1–h6 or p; components always do.
+   Exclude live demo previews and @site/ui components so utility/component
+   typography (e.g. 12px form hints and errors) is never reset back to body size. */
+.docs-content :where(h1, h2, h3, h4, h5, h6, p):where([class]):where(:not(.sf-demo__preview *)):where(:not([class*="sf-ui-"])) {
   margin: 0;
   font-size: inherit;
 }

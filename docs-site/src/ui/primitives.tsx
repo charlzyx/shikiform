@@ -86,9 +86,9 @@ import {
   ChevronDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
+  ChevronUpIcon,
   LoaderIcon,
   MinusIcon,
-  PlusIcon,
   SearchIcon,
   XIcon,
 } from './icons'
@@ -350,12 +350,7 @@ export function NumberInput({
       style={style}
     >
       <NumberInputGroup className="sf-ui-number-group">
-        {showControls ? (
-          <NumberInputDecrement className="sf-ui-number-step" aria-label="减少">
-            <MinusIcon size={13} />
-          </NumberInputDecrement>
-        ) : null}
-        {prefix ? <span className="sf-ui-input-affix sf-ui-input-affix--prefix">{prefix}</span> : null}
+        {prefix ? <span className="sf-ui-number-affix sf-ui-number-affix--prefix">{prefix}</span> : null}
         <NumberInputControl
           id={id}
           placeholder={placeholder}
@@ -369,11 +364,16 @@ export function NumberInput({
           data-testid={testId}
           className="sf-ui-number-control"
         />
-        {suffix ? <span className="sf-ui-input-affix sf-ui-input-affix--suffix">{suffix}</span> : null}
+        {suffix ? <span className="sf-ui-number-affix sf-ui-number-affix--suffix">{suffix}</span> : null}
         {showControls ? (
-          <NumberInputIncrement className="sf-ui-number-step" aria-label="增加">
-            <PlusIcon size={13} />
-          </NumberInputIncrement>
+          <span className="sf-ui-number-stepper">
+            <NumberInputIncrement className="sf-ui-number-step sf-ui-number-step--up" aria-label="增加">
+              <ChevronUpIcon size={11} strokeWidth={2.2} />
+            </NumberInputIncrement>
+            <NumberInputDecrement className="sf-ui-number-step sf-ui-number-step--down" aria-label="减少">
+              <ChevronDownIcon size={11} strokeWidth={2.2} />
+            </NumberInputDecrement>
+          </span>
         ) : null}
       </NumberInputGroup>
     </SdkNumberInput>
@@ -609,11 +609,15 @@ export function Select<T = any>({
       }}
     >
       {allowClear ? (
-        <div className={cx('sf-ui-select-wrap', className)} style={style}>
+        <div
+          data-size={size}
+          className={cx('sf-ui-select-wrap', `sf-ui-select-wrap--${size}`, className)}
+          style={style}
+        >
           {triggerNode}
           {!disabled && !readOnly ? (
             <SelectClear className="sf-ui-select-clear" aria-label="清除选择">
-              <XIcon size={13} />
+              <XIcon size={12} />
             </SelectClear>
           ) : null}
         </div>

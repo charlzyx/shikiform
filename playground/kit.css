@@ -188,10 +188,10 @@ pre {
   font-size: 13px;
   line-height: 20px;
   color: var(--sk-text);
-  background: var(--sk-bg);
-  border: 1px solid var(--sk-border);
+  background: var(--sf-ui-control-bg, #ffffff);
+  border: 1px solid var(--sf-ui-control-border, var(--sk-border));
   border-radius: var(--sk-radius);
-  box-shadow: var(--sf-ui-shadow-xs);
+  box-shadow: var(--sf-ui-control-shadow, var(--sf-ui-shadow-xs));
   outline: none;
   transition: border-color 0.14s ease, box-shadow 0.14s ease, background-color 0.14s ease;
 }
@@ -216,10 +216,14 @@ pre {
   background-size: 14px 14px;
 }
 
+[data-mode="dark"] .sk-select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%239a958c' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}
+
 .sk-input:hover:not(:disabled):not(:focus),
 .sk-select:hover:not(:disabled):not(:focus),
 .sk-textarea:hover:not(:disabled):not(:focus) {
-  border-color: var(--sk-border-strong);
+  border-color: var(--sf-ui-control-border-hover, var(--sk-border-strong));
 }
 
 .sk-input:focus,
@@ -234,13 +238,21 @@ pre {
 .sk-textarea[aria-invalid='true'] {
   border-color: var(--sk-danger);
 }
+.sk-input[aria-invalid='true']:focus,
+.sk-select[aria-invalid='true']:focus,
+.sk-textarea[aria-invalid='true']:focus {
+  border-color: var(--sk-danger);
+  box-shadow: 0 0 0 3px var(--sf-ui-danger-ring);
+}
 
 .sk-input:disabled,
 .sk-select:disabled,
 .sk-textarea:disabled {
-  background: var(--sk-surface);
+  background: var(--sf-ui-control-disabled-bg, var(--sk-surface));
+  border-color: var(--sk-border);
   color: var(--sk-muted);
-  opacity: 0.65;
+  box-shadow: none;
+  opacity: 0.72;
   cursor: not-allowed;
 }
 
@@ -257,18 +269,18 @@ pre {
   font-weight: 500;
   line-height: 1;
   border-radius: var(--sk-radius);
-  border: 1px solid var(--sk-border);
-  background: var(--sk-card);
+  border: 1px solid var(--sf-ui-control-border, var(--sk-border));
+  background: var(--sf-ui-control-bg, var(--sk-card));
   color: var(--sk-text);
   cursor: pointer;
-  box-shadow: var(--sf-ui-shadow-xs);
+  box-shadow: var(--sf-ui-control-shadow, var(--sf-ui-shadow-xs));
   transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
   white-space: nowrap;
 }
 
 .sk-btn:hover:not(:disabled) {
-  background: var(--sk-accent);
-  border-color: var(--sk-border-strong);
+  background: color-mix(in srgb, var(--sk-accent) 68%, var(--sf-ui-control-bg, var(--sk-card)));
+  border-color: var(--sf-ui-control-border-hover, var(--sk-border-strong));
 }
 
 .sk-btn:focus-visible {
