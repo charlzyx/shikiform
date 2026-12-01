@@ -120,7 +120,7 @@ function NodeRow() {
 2. **用 `useFieldDecorator()` 封装 `FormItem` 装饰器**：把 `d.label`、`d.required`、`d.error`、`d.warnings`、`d.description` 映射到 UI 库的表单项布局组件（仅用布局样式，不传 UI 库表单的 `name` 与 `rules`）。
 3. **用 `<Form kit={{ decorator, components }}>` 或 `<FieldKit>` 集中注册**：业务页面即可直接编写 `<Field name="email" title="邮箱" component="Input" />`。
 
-下面首先给出最常用的 **Ant Design** 与 **TDesign React** 完整接入示例，随后补充通用适配细节及 UI SDK、shadcn/ui、Mantine、MUI 的接法；原生 HTML 最小起步见 [快速开始](/guide/quick-start)。
+原生 HTML 最小示例见 [快速开始](/guide/quick-start)。
 
 ### 接入 Ant Design
 
@@ -139,7 +139,7 @@ import 'antd/dist/reset.css'
 - 适用版本：`npm i @shikiform/react antd` 默认安装 `antd` v6（已实测 `6.7.2`，要求 `react >= 18`，原生支持 React 19）。React 16.8 / 17 项目可安装 `antd@5`（`npm i @shikiform/react antd@5`，已实测 `5.29.3`）；若在 React 19 下使用 `antd` v5，按官方说明额外安装并引入 `@ant-design/v5-patch-for-react-19`。
 - 避免重复 store：表单容器使用 ShikiForm 的 `<Form form={form}>`，省略 `antd` 的 `<AntForm>` 与 `AntForm.useForm()`。`<AntForm.Item>` 在不传 `name`、`rules` 和 `dependencies` 时跳过内部表单字段注册，只渲染标签、必填标记、错误与说明样式。
 
-下面是一份可直接复制运行的最小完整表单（覆盖 `Input`、`Select`、`Switch`、校验提示、重置与提交）：
+最小完整表单（含 `Input`、`Select`、`Switch`、校验提示、重置与提交）：
 
 ```tsx
 import { useState, type ReactNode } from 'react'
@@ -248,7 +248,7 @@ export default function App() {
 Ant Design 接入要点：
 
 - **`Input` 与 `Select` 的回调及清空差异**：`AntInput` 的 `onChange` 传入 `ChangeEvent<HTMLInputElement>`，`allowClear` 清空时回调 `''`；`AntSelect` 的 `onChange(value, option)` 直接传入新值，`allowClear` 清空时回调 `undefined`，且仅在 `value === undefined` 时显示 `placeholder`。未选态推荐直接存 `undefined`（如 `city: string | undefined`）。
-- **`onBlur`、只读与无障碍**：`AntInput` 和 `AntSelect` 均支持原生 `onBlur`、`disabled`、`id`、`aria-required` 与 `aria-invalid`，在 `FormItem` 上透传 `htmlFor={d.labelProps.htmlFor}` 即可与标签关联；`AntSwitch` 无 `onBlur`，配置 `blurOn: 'onChange'`。只读方面，`AntInput` 原生支持 `readOnly`，而 `AntSelect` 与 `AntSwitch` 不支持 `readOnly`，因此通过 `mapProps({ readOnly: 'disabled' })` 将只读态在控件层映射为禁用态；ShikiForm 字段自身仍保持 `readOnly` 状态（如隐藏必填星号、跳过校验），控件层禁用仅是 UI 呈现映射。若希望只读时渲染纯文本视图，可在 `mapProps` 中配置 `preview`（见下方 [在线最小可运行示例](#在线最小可运行示例) 中的 `preview` 用法）。
+- **`onBlur`、只读与无障碍**：`AntInput` 和 `AntSelect` 均支持原生 `onBlur`、`disabled`、`id`、`aria-required` 与 `aria-invalid`，在 `FormItem` 上透传 `htmlFor={d.labelProps.htmlFor}` 即可与标签关联；`AntSwitch` 无 `onBlur`，配置 `blurOn: 'onChange'`。只读方面，`AntInput` 原生支持 `readOnly`，而 `AntSelect` 与 `AntSwitch` 不支持 `readOnly`，因此通过 `mapProps({ readOnly: 'disabled' })` 将只读态在控件层映射为禁用态；ShikiForm 字段自身仍保持 `readOnly` 状态（如隐藏必填星号、跳过校验），控件层禁用仅影响外观。若希望只读时渲染纯文本，在 `mapProps` 中配置 `preview`（见下方 [在线最小可运行示例](#在线最小可运行示例)）。
 - **提交 / 重置按钮**：Ant Design `<Button>` 的 `type` 表示按钮样式（`'primary' | 'default'`），原生 HTML 按钮类型为 `htmlType`，使用 `<Submit>` / `<Reset>` 的 render prop 显式传入 `htmlType`、`loading`、`disabled` 与 `onClick`。
 - **其他常用控件适配**：以下可选 `DatePicker` 片段直接 `import dayjs`，使用 pnpm 等严格依赖管理工程请额外执行 `npm i dayjs`：
 
@@ -290,7 +290,7 @@ import 'tdesign-react/es/style/index.css'
 - 适用版本：`tdesign-react` 1.x（`peerDependencies` 为 `react >= 16.13.1`，已实测 `1.19.0`）；在 React 19 中使用 TDesign 浮层或命令式 API 时，按需在应用入口引入 `tdesign-react/es/_util/react-19-adapter`。
 - 避免重复 store：表单容器使用 ShikiForm 的 `<Form form={form}>`，省略 TDesign 的 `<TForm>` 与 `TForm.useForm()`。`<TForm.FormItem>` 在直接子元素为自定义组件时会克隆注入自身的 `value` / `onChange`，因此用原生 `<div style={{ width: '100%' }}>{children}</div>` 包裹子控件即可彻底隔离 TDesign 内部表单状态；同时显式传入 `showErrorMessage`（脱离 `<TForm>` 时默认为 `undefined`）以启用 `t-is-error` 错误态样式。
 
-下面是一份可直接复制运行的最小完整表单（覆盖 `Input`、`Select`、`Switch`、校验提示、重置与提交）：
+最小完整表单（含 `Input`、`Select`、`Switch`、校验提示、重置与提交）：
 
 ```tsx
 import { useState, type ReactNode } from 'react'
@@ -428,7 +428,7 @@ const Input = connect(ShadcnInput)
 
 ### 处理没有 `onBlur` 的组件
 
-如果目标控件的属性类型里没有 `onBlur`（常见于下拉弹层或日期选择器），TypeScript 在调用 `connect()` 时会报错提示，避免失焦校验失效。你可以通过以下方式显式声明失焦时机：
+控件属性类型不含 `onBlur`（如下拉弹层、日期选择器）时，`connect()` 会在编译期报错，防止失焦校验静默失效。可通过以下方式显式指定失焦时机：
 
 | 写法 | 触发 `field.onBlur()` 的时机 |
 |---|---|
@@ -452,7 +452,7 @@ connect(Picker, mapProps({ onBlur: false }))
 - `Checkbox`（`@ui-sdk/react/checkbox`）：本身支持 `onBlur`，将 `value` 映射到 `checked`、`onChange` 映射到 `onCheckedChange`，并用 `parse` 把 `boolean | 'indeterminate'` 收敛为 `boolean`。
 - `DatePicker`（`@ui-sdk/react/date-picker`）：原生收发 ISO 字符串（`"YYYY-MM-DD"` 或 `null`），无需引入额外日期库；根组件没有 `onBlur`，用 `blurOn: 'onOpenChange'` 在日历关闭时触发失焦校验。
 
-下面这个可交互示例直接使用 `@ui-sdk/react` 的 `Select`、`Checkbox` 和 `DatePicker` 接入 ShikiForm，并通过 `<Form kit>` 集中登记默认装饰器和控件名：
+用 `@ui-sdk/react` 的 `Select`、`Checkbox`、`DatePicker` 接入 ShikiForm，并通过 `<Form kit>` 统一注册默认装饰器与控件名：
 
 ```tsx preview
 import { useState, type ReactNode } from 'react';
@@ -717,7 +717,7 @@ export default function App() {
 
 ### 在线最小可运行示例
 
-下面是一个用原生 `<input>` / `<select>` / `<input type="date">` 模拟上述适配模式的完整示例，同时演示了 `kit` 注册默认装饰器和控件名称的写法：
+用原生 `<input>` / `<select>` / `<input type="date">` 演示上述适配模式与 `kit` 注册：
 
 ```tsx preview
 import { useState, type ReactNode } from 'react';

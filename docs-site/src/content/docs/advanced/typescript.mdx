@@ -15,7 +15,7 @@ const email = F.useWatch((d) => d.email.$value)
 
 在作用域组件中，`F.ArrayField` 的渲染函数会传入按单行类型约束的 `row.Field`，`F.ObjectField` 的函数子节点会传入按该对象类型约束的 `obj.Field`，字段名始终相对于当前作用域书写。
 
-对于可复用的独立子表单组件，只需通过 `const A = typed<Address>()` 定义一组绑定到该片段类型的组件，再挂载到对应的 `<ObjectField>` 下面即可。
+可复用的子表单片段用 `const A = typed<Address>()` 绑定自身类型，再放进对应的 `<ObjectField>` 下。
 
 ## 注册控件与默认装饰器
 
@@ -61,4 +61,4 @@ createForm<Values, SubmitValues<Values, 'confirm' | 'rows.*.total'>>({
 })
 ```
 
-上述写法中，`confirm` 和数组每行的 `total` 在提交值类型中都会被自动推导为可选属性。另外，无参数调用 `createForm()` / `useForm()` 或传入 `undefined` 均等价于传入 `{}`。
+`confirm` 和数组每行的 `total` 都会推导为可选属性。无参调用 `createForm()` / `useForm()` 或传入 `undefined` 等价于传入 `{}`。

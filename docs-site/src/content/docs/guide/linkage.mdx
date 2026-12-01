@@ -3,7 +3,7 @@ title: 联动
 description: 用 reaction 维护派生状态，用 watch 执行一次性动作，并通过 reaction.each 与 watch.each 深入多层数组和树结构。
 ---
 
-像「金额 = 单价 × 数量」「切换省份后清空城市」这类表单联动规则，统一写在 `defineEffects` 中并传给 `useForm({ effects })`。联动直接读写引擎底层状态，无论目标字段此时是否已经挂载渲染，规则都能正常生效。
+像「金额 = 单价 × 数量」「切换省份后清空城市」这类联动规则，统一写在 `defineEffects` 里并传给 `useForm({ effects })`。联动直接读写引擎状态，目标字段是否挂载不影响生效。
 
 ```ts
 const effects = defineEffects<Values>(({ reaction, watch, draft }) => {
@@ -94,9 +94,9 @@ export default function App() {
 
 ## reaction.each：每一行一个实例
 
-处理动态数组时，使用 `reaction.each(draft.items, effect)` 可以为选中的数组元素逐一建立独立的联动实例。`draft` 来自 `defineEffects`。该函数只接收两个参数：第一个参数是目标数组的路径 handle，第二个参数是每行执行的回调。路径在注册时解析一次。selector `(d) => d.items` 仍然可用，并且每轮重读，用来跟随会变的键，例如 `(d) => d[d.active.$value]`。修改某一行的数据时，只有对应那一行的回调会重新运行（包括尚未渲染到界面上的离线行）。
+`reaction.each(draft.items, effect)` 为数组的每一行建立独立联动（`draft` 来自 `defineEffects`）。它只接收两个参数：数组路径 handle 与行回调，路径在注册时解析一次；若目标键名会动态变化，传 selector（如 `(d) => d[d.active.$value]`），每轮重读。修改某一行时，只有该行的回调重跑（包括尚未渲染的离屏行）。
 
-如果数组中包含嵌套的对象数组（例如订单下的明细 `lines`，或树节点的 `children`），`reaction.each` 会自动递归进入每一层对象数组；而嵌套在对象上的基本类型数组（如 `tags: string[]`）则不会自动展开，除非你直接对该数组本身调用 `reaction.each(draft.tags, fn)`（此时回调会在 `depth === 0` 时针对每个元素触发）。需要区分不同层级或字段时，可在回调中通过第二个参数 `ctx` 进行过滤。
+如果数组中包含嵌套的对象数组（例如订单下的明细 `lines`，或树节点的 `children`），`reaction.each` 会自动递归进入每一层对象数组；嵌套在对象上的基本类型数组（如 `tags: string[]`）不会自动进入，除非直接对该数组本身调用 `reaction.each(draft.tags, fn)`（回调在 `depth === 0` 时对每个元素触发）。需要区分不同层级或字段时，在回调中通过第二个参数 `ctx` 过滤。
 
 ```ts
 reaction.each(draft.items, (row, ctx) => { … })
@@ -110,10 +110,10 @@ reaction.each(draft.items, (row, ctx) => { … })
 - `path`：当前元素此刻的路径（如 `items.2`、`nodes.0.children.1`）。
 - `pos`：从选中数组根部算起的下标路径（如 `[0, 1]`；普通单层数组为 `[index]`）。
 
-当发生行插入、删除或排序移动时，位置发生变动的行会自动以新数据重新计算，确保联动写入的状态跟随数据行一起迁移。
+行插入、删除或移动后，受影响的行会按新位置重算，联动写入的状态随数据行一起迁移。
 
 <Aside type="caution" title="不要在读取任何状态前直接 return">
-如果回调在第一行就根据条件提前 `return` 且没有读取任何 `$` 状态，引擎会认为该实例不依赖任何数据变化，之后该节点再修改时也不会重新触发。如果需要随数据变化而恢复计算，请确保在 `return` 前已经读取过相关的 `$` 状态。
+回调若在读取任何 `$` 状态前提前 `return`，引擎不会为该实例登记依赖，之后节点数据变化时也不会再次触发。需要随数据变化恢复计算时，先读取相关 `$` 状态再判断返回。
 </Aside>
 
 ### 动态对象字段
@@ -204,7 +204,7 @@ d.orders[0].lines[2].qty.$value
 form.getValue('orders[0].lines[2].qty')
 ```
 
-如果需要为每个订单外层元素的特定位置设置逻辑，可以用 `ctx.depth` 过滤出外层元素：
+只处理外层订单时，用 `ctx.depth` 过滤：
 
 ```ts
 reaction.each(draft.orders, (order, ctx) => {
@@ -213,7 +213,7 @@ reaction.each(draft.orders, (order, ctx) => {
 })
 ```
 
-如果希望直接定位到内层的 `lines` 节点，回调里的 `row` 会聚合选中数组及各嵌套对象数组的字段（同名字段取联合类型），而 `ctx.key` 和 `ctx.depth` 也会被精确推导为字面量联合（如 `'orders' | 'lines'` 和 `0 | 1`）：
+直接定位内层 `lines` 时，回调里的 `row` 聚合外层与各嵌套对象数组的字段（同名字段取联合类型），`ctx.key` 与 `ctx.depth` 推导为字面量联合（如 `'orders' | 'lines'` 和 `0 | 1`）：
 
 ```ts
 reaction.each(draft.orders, (node, ctx) => {
@@ -337,7 +337,7 @@ export default function App() {
 
 ## 嵌套对象数组与树
 
-对于包含 `children` 属性的树形数据，由于 `children` 本身也是对象数组，`reaction.each` 会自动遍历到树中的每一个节点。回调里的 `ctx.pos` 记录了节点当前的下标链（如 `[0, 1]`），适合用于生成大纲编号或判断层级；节点身份的稳定追踪依然依靠 `rowKey`。如果树节点上还挂载了其他对象数组字段，只需通过 `ctx.key === 'children'` 过滤一下即可。
+树形数据的 `children` 同属对象数组，`reaction.each` 会自动遍历所有节点。回调里的 `ctx.pos` 是当前节点的下标路径（如 `[0, 1]`），可用于生成大纲编号或判断层级；节点身份仍由 `rowKey` 追踪。若节点上还有其他对象数组，用 `ctx.key === 'children'` 过滤。
 
 ```tsx preview
 import { Field, Form, TreeField, defineEffects, useForm, useTreeField } from '@shikiform/react';

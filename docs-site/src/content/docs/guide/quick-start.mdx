@@ -11,13 +11,13 @@ npm i @shikiform/react
 
 `@shikiform/react` 已内置核心表单引擎（`@shikiform/core`）、Headless React 绑定，以及查询列表、草稿表单、数组表格、列配置等无 UI 业务 Hooks。仅在非 React 环境使用表单引擎时，可单独安装 `@shikiform/core`。
 
-版本要求：`react` 与 `react-dom` 为 `^16.8.0 || ^17 || ^18 || ^19`（支持 React 16.8+、17、18、19）。React 18+ 下未传 `<Form id>` 时自动通过 `useId()` 生成水合安全的字段 ID；React 16.8 / 17 的 SSR 应用请显式传入 `<Form id="…">` 以避免水合不一致。ShikiForm 零 UI 库依赖，可搭配原生 HTML 控件或任意 React UI 组件库使用。
+版本要求：`react` 与 `react-dom` 为 `^16.8.0 || ^17 || ^18 || ^19`。React 18+ 未传 `<Form id>` 时自动用 `useId()` 生成前后端一致的字段 ID；React 16.8 / 17 的 SSR 应用需显式传入 `<Form id="…">`，避免水合不一致。ShikiForm 零 UI 库依赖，可搭配原生 HTML 控件或任意 React UI 组件库使用。
 
 ## 第一张表单
 
 `useForm` 创建表单实例，`<Form>` 提供上下文并渲染原生 `<form>` 元素，`<Field>` 绑定数据路径。
 
-在 `<Field>` 上，`decorator`（如 `FormItem`）展示标签、必填标记与错误信息，`component`（如 `FieldInput`）渲染输入控件；通过 `<Form kit={siteKit}>` 传入默认装饰器后，不必在每个 `<Field>` 上重复书写 `decorator`。`typed(form)` 返回的 `F.Field` 与 `<Field>` 运行时相同，额外按表单值类型校验 `name`。
+在 `<Field>` 上，`decorator`（如 `FormItem`）展示标签、必填标记与错误信息，`component`（如 `FieldInput`）渲染输入控件；通过 `<Form kit={siteKit}>` 传入默认装饰器后，不必在每个 `<Field>` 上重复写 `decorator`。`typed(form)` 返回的 `F.Field` 与 `<Field>` 运行时相同，额外按表单值类型校验 `name`。
 
 > 示例中的 `@site/ui` 是本文档站基于 `@ui-sdk/react` 封装的内部演示包（不对外发布）。业务项目接入公开组件库见 [接入 Ant Design](/guide/headless#接入-ant-design)、[接入 TDesign React](/guide/headless#接入-tdesign-react) 或 [接入组件库](/guide/headless#接自己的组件库)。
 
@@ -63,7 +63,7 @@ export default function App() {
 
 ## 直接用 `useField()`
 
-最简场景下，不需要拆分装饰器与控件，直接在组件内部调用无参 `useField()` 读取当前字段绑定（`value`、`onChange`、`onBlur`、`errors`、`id`），再将该组件传给 `component`。需要接入外部组件库时详见 [接入组件库](/guide/headless)。
+简单场景可以不拆装饰器与控件，直接在组件里调用无参 `useField()` 读取当前字段的状态与回调（`value`、`onChange`、`onBlur`、`errors`、`id`），再把组件传给 `component`。接入外部组件库详见 [接入组件库](/guide/headless)。
 
 ```tsx preview
 import { useState } from 'react';

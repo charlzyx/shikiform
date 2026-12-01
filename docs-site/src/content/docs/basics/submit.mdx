@@ -36,7 +36,7 @@ form.submit(async (values) => {
 })
 ```
 
-直接调用 `form.submit()` 时要 `await`，或者接上 `.catch`。没有接住的失败会变成未处理的 rejection（unhandled rejection）。
+直接调用 `form.submit()` 时需 `await` 或接 `.catch`，否则失败会变成未处理的 Promise 拒绝（unhandled rejection）。
 
 `<Form>` 和 `<Submit>` 会在内部接住提交失败：校验不通过时调用 `onInvalid(errors)`，`onSubmit` 抛错或 `SubmitUnstableError` 交给 `onSubmitError`（没传就打印到 `console.error`）；如果前一次提交被新的提交取代，旧调用会被自动忽略，不会触发未处理的 Promise 报错。
 
@@ -46,7 +46,7 @@ form.submit(async (values) => {
 
 `@shikiform/react` 提供无样式的 `Submit` 和 `Reset` 按钮组件（默认渲染原生 `<button>`，也支持 `asChild` 或 render prop 接入任意 UI 库）。
 
-- `Submit`：订阅 `$canSubmit` 与 `$submitting`。存在已暴露的错误或正在提交时禁用并设置 `aria-busy` / `data-loading`；尚未触发校验的空必填项不会在初始渲染时禁用按钮，首次点击仍会执行校验。
+- `Submit`：订阅 `$canSubmit` 与 `$submitting`。存在已触发的错误或正在提交时禁用并设置 `aria-busy` / `data-loading`；尚未触发校验的空必填项不会在初始渲染时禁用按钮，首次点击仍会执行校验。
 - `Reset`：点击调用 `form.reset()` 恢复初始值。`onClick` 在重置前执行，调用 `event.preventDefault()` 可取消重置；`afterReset(values)` 在重置完成后执行，参数为恢复后的表单值。
 
 ```tsx preview

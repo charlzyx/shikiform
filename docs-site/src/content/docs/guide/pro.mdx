@@ -74,7 +74,7 @@ export default function App() {
 }
 ```
 
-需要注意：由于草稿内部是独立表单，里面 `<Field>` 的 `name` 是相对于草稿根路径解析的。通过 `name="info"`（或在表格行作用域内调用 `useShadowForm()`）绑定宿主路径后，打开草稿时会自动复制当前值并继承对应前缀的 `fields` 规则与有效 `readOnly` / `disabled`，确认时自动写回原路径。
+草稿内部是独立表单，里面 `<Field>` 的 `name` 相对于草稿根路径解析。通过 `name="info"`（或在表格行作用域内调用 `useShadowForm()`）绑定宿主路径后，打开草稿时自动复制当前值，继承该前缀的 `fields` 规则与有效 `readOnly` / `disabled`，确认时写回原路径。
 
 ## 查询列表
 

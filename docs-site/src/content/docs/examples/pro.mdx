@@ -3,7 +3,7 @@ title: Pro Hooks 与高阶场景
 description: useArrayTable、草稿表单（useShadowForm）、useQueryTable、枚举阅读态、远程联想与懒加载级联示例。
 ---
 
-本页展示 `@shikiform/react` 内置的无 UI Pro Hooks 在线示例，完整 API 说明见 [Pro Hooks](/reference/pro-hooks) 与 [查询 Hooks](/reference/query-hooks)。
+完整 API 说明见 [Pro Hooks](/reference/pro-hooks) 与 [查询 Hooks](/reference/query-hooks)。
 
 ## useArrayTable：分页、勾选、排序与展开
 
@@ -579,7 +579,7 @@ export default function App() {
 
 ## 枚举：静态、懒加载与 enumItems
 
-**场景**：演示静态枚举与远程懒加载枚举（多个字段共享同一次接口请求）的声明方式，以及使用 `enumItems` 在阅读态下翻译为标签与颜色。
+**场景**：声明静态枚举与远程懒加载枚举（多个字段共享同一次接口请求），并用 `enumItems` 在阅读态翻译为标签与颜色。
 
 ```tsx preview play=pro-enum
 import { EnumSource, Field, Form, ObjectField, enumItems, useField, useForm } from '@shikiform/react';

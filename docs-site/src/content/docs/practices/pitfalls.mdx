@@ -68,7 +68,7 @@ form.getValue('user').name = 'Ada'
 form.values.tags.push('x')
 ```
 
-这些读在开发环境都是只读保护（Proxy）：直接原地改属性（包括在校验器里改 `value` / `ctx.root` / `ctx.get()`）会抛 `ShikiUsageError`，也不会通知组件更新。`Map` 的 `set` / `delete` / `clear`、`Set` 的 `add` / `delete` / `clear`、`Date` 的 `set*`、`Object.setPrototypeOf` 同样会抛错；其他类实例不包装。生产环境在联动外直接返回原始对象。要在联动外改值，用 `form.setValue`；在组件里追加行，用 `useArrayField().push(row)`。
+这些接口在开发环境返回只读代理（Proxy）：直接原地改属性（包括在校验器里改 `value` / `ctx.root` / `ctx.get()`）会抛 `ShikiUsageError`，也不会通知组件更新。`Map` 的 `set` / `delete` / `clear`、`Set` 的 `add` / `delete` / `clear`、`Date` 的 `set*`、`Object.setPrototypeOf` 同样会抛错；其他类实例不包装。生产环境在联动外直接返回原始对象。要在联动外改值，用 `form.setValue`；在组件里追加行，用 `useArrayField().push(row)`。
 
 ```ts
 d.user.$value.name = 'Ada'
@@ -97,7 +97,7 @@ watch.each(draft.rows, (row, { d }) => {
 
 如果要在来源变化时追加一次行，把 `d.items.$value.push(row)` 放在 `watch(source, action)` 的动作回调里。在 `reaction` 中无条件 `push` 会反复读取并改变同一个数组，可能形成循环。按对象键派生状态、渲染动态输入框的完整示例见[动态对象字段](/guide/linkage#动态对象字段)。
 
-## 在同一轮联动中读回刚写入的旗标
+## 在同一轮联动中读回刚写入的布尔开关
 
 同一轮联动里，写完 `$value`、`$enum`、`$rules` 或 UI 状态后立刻再读，能直接拿到刚写进去的新值：
 
@@ -119,7 +119,7 @@ d.tax.$visible = shown
 
 ## 不要原地修改 `$componentProps` 里的 Date、Map、Set 或类实例
 
-这些值不是普通对象，draft 会原样交出来。`date.setMonth(1)`、`map.set(key, value)`、`box.n = 1` 改的是声明里的那一份，没有 `write`，也不会通知依赖它的 reaction。要换成新值：
+这些值不是普通对象，draft 会原样返回。调用 `date.setMonth(1)`、`map.set(key, value)` 或改 `box.n = 1` 会直接修改原对象，引擎无法感知写入，也不会通知依赖它的 reaction。应直接赋新实例：
 
 ```ts
 d.city.$componentProps.date = new Date('2021-05-01')
@@ -153,7 +153,7 @@ d.city.$componentProps.cache = new Map(cache).set('a', 1)
 d.taxId.$visible = false
 ```
 
-`$visible = false` 只是不渲染、跳过校验。值仍然提交。不进提交结果要再写 `$omit`：
+`$visible = false` 只负责不渲染和跳过校验，值照常提交。不进提交结果需同时写 `$omit`：
 
 ```ts
 d.taxId.$visible = false   // 不渲染、不校验，仍然提交

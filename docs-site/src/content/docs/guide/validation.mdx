@@ -97,7 +97,7 @@ export default function App() {
 
 尝试只输入纯数字密码时，字段会展示黄色警告提示，但依然可以正常提交；在用户名中输入 `admin`，异步校验会在停顿 300ms 后发起，如果在这期间继续输入，引擎会通过 `signal` 中止前一次请求并丢弃过期结果，被中止的请求也不会阻塞后续提交。
 
-除了字段级规则，你还可以直接给 `useForm({ validate: z.object({ … }) })` 传入整表 Schema，报错路径（如 `['items', 0, 'name']`）会自动落到对应字段（`items.0.name`）；把 Schema 写在单个字段的 `rules` 上时，报错路径相对于该字段解析。异步校验还没返回时，如果所在的行或树节点被移动了，结果会自动跟到新位置；如果这行被删掉或换掉了，旧报错会自动丢弃，不会错报到别的行上。
+也可以直接给 `useForm({ validate: z.object({ … }) })` 传入整表 Schema，报错路径（如 `['items', 0, 'name']`）会自动落到对应字段（`items.0.name`）；把 Schema 写在单个字段的 `rules` 上时，报错路径相对于该字段解析。异步校验还没返回时，如果所在的行或树节点被移动了，结果会自动跟到新位置；如果这行被删掉或换掉了，旧报错会自动丢弃，不会错报到别的行上。
 
 ## 校验时机与竞态处理
 
@@ -165,7 +165,7 @@ try {
 
 ## 内置文案与国际化
 
-内置校验提示、引擎错误信息以及 `<Submit>` / `<Reset>` 等组件的默认文案均为简体中文。你可以通过 `messages` 按需覆盖单张表单的文案，或用 `setDefaultMessages` 全局修改：
+内置校验提示、引擎错误信息以及 `<Submit>` / `<Reset>` 等组件的默认文案均为简体中文。可通过 `messages` 按需覆盖单张表单的文案，或用 `setDefaultMessages` 全局修改：
 
 ```ts
 import { createForm, enUS, setDefaultMessages } from '@shikiform/react'
@@ -226,7 +226,7 @@ ShikiForm 支持在三个地方定义校验规则，它们在 `<Field>` 卸载�
 
 如果需要在切换标签页、收起折叠面板或虚拟滚动列表场景下依然校验隐藏起来的字段，请将业务规则写在 `fields` 或 `reaction` 中；仅与当前界面渲染强相关的临时校验才适合写在 JSX 上。
 
-校验只在 `visible && !disabled && !readOnly` 时运行，否则清掉已有错误。计算字段不会因此跳过校验。门重新打开后不会自动重跑，要等下一次 blur、`validate` 或 `submit`。完整对照见 [四个布尔](/guide/concepts#四个布尔)。
+校验只在 `visible && !disabled && !readOnly` 时运行，否则清掉已有错误。计算字段不会因此跳过校验。重新恢复为可校验状态后不会自动重跑，需等待下一次 blur、`validate` 或 `submit`。完整对照见 [四个布尔](/guide/concepts#四个布尔)。
 
 ### 练一练：未挂载字段的校验
 

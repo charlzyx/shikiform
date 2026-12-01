@@ -29,9 +29,9 @@ d.user.name.$required = true  // 修改该字段的必填状态
 d.items.$value                // 获取整个数组的值（d.items 本身只是路径句柄，不是数组）
 ```
 
-实际使用时需要注意三点：
-1. **在联动或批量写入中修改一个键**。在 `reaction`、`watch` 的动作回调或 `form.batch` 中，`d.user.$value.name = 'Ada'` 和 `d.user.name.$value = 'Ada'` 都写入 `user.name`。在外部用 `form.setValue('user.name', 'Ada')`。
-2. **不要把 handle 当作数组操作**：诸如 `d.items.map`、`d.items.length` 或 `for…of d.items` 都是无效的。遍历行逻辑请用 [`reaction.each`](/guide/linkage)，读取整组数据请访问 `d.items.$value`。
+注意三点：
+1. **在联动或批量写入中修改单个属性**：在 `reaction`、`watch` 的动作回调或 `form.batch` 中，`d.user.$value.name = 'Ada'` 与 `d.user.name.$value = 'Ada'` 都写入 `user.name`。在外部用 `form.setValue('user.name', 'Ada')`。
+2. **handle 不是数组**：`d.items.map`、`d.items.length`、`for…of d.items` 都会出错。逐行联动用 [`reaction.each`](/guide/linkage)，读取整组数据用 `d.items.$value`。
 3. **字段本身叫 `value` 或带 `$` 前缀时**：字段名是 `value` 时通过 `d.value.$value` 读写；如果数据对象上已存在非保留的 `$` 前缀自有键（例如业务字段 `$values`、`$id`），handle 会优先按字段路径解析（如 `d.$values.$value`），只有对象上不存在该键且拼写近似保留状态名（如 `$valeu`）时，才触发状态名拼写检查。
 
 ### 关于解构
@@ -43,7 +43,7 @@ const { name } = d.user // name 依然是指向 d.user.name 的 handle
 name.$value = 'Ada'
 ```
 
-在开发模式下，对象展开（`{ ...d.user }`）、rest 剩余属性、`Object.keys(d.user)` 以及数组解构（`const [first] = d.items`）都会触发 `ShikiUsageError`，错误信息中会提示改用 `d.items[0]` 或 `d.user.$value` 等正确写法。更多案例见 [常见的坑](/practices/pitfalls#解构-handle)。
+开发模式下，对象展开（`{ ...d.user }`）、剩余属性（`...rest`）、`Object.keys(d.user)` 和数组解构（`const [first] = d.items`）都会抛出 `ShikiUsageError`，报错信息会提示改用 `d.items[0]` 或 `d.user.$value` 等正确写法。更多案例见 [常见的坑](/practices/pitfalls#解构-handle)。
 
 ```tsx preview
 import { Field, Form, Watch, useForm, type Draft } from '@shikiform/react';
@@ -68,14 +68,14 @@ export default function App() {
 }
 ```
 
-当需要一次修改多个状态时，推荐使用 `form.batch(fn)`，它会在回调结束后统一触发一轮联动与组件重渲染；如果只是更新单个字段的值，也可以直接调用 `form.setValue('user.name', 'Grace')`。
+一次修改多个状态用 `form.batch(fn)`，回调结束后只跑一轮联动、重渲染一次；只改单个字段值可直接调 `form.setValue('user.name', 'Grace')`。
 
 ## 常用 `$` 状态一览
 
 | 状态 | 作用说明 |
 |---|---|
 | `$value` | 字段的值。`reaction` 写入 `$value` 的字段是计算字段：仍然可编辑、仍然提交、不计入 dirty。要预览再写 `readOnly`，不要提交再写 `omit` |
-| `$visible` / `$disabled` / `$readOnly` / `$omit` | 四个独立布尔，详见下方 [四个布尔](#四个布尔) |
+| `$visible` / `$disabled` / `$readOnly` / `$omit` | 四个独立布尔开关，详见下方 [四个布尔](#四个布尔) |
 | `$required` / `$rules` | 控制必填与校验规则；由 `reaction` 写入的规则不受组件卸载影响 |
 | `$enum` | 枚举选项（支持静态数组或 `EnumSource.with(params)`），优先级高于 JSX `enum` 与 `fields` 声明；赋 `undefined` 撤销 reaction 层覆盖，赋 `[]` 清空选项 |
 | `$title` / `$description` | 字段标题与辅助说明（经 `useFieldDecorator()` 映射为 `label` 与 `description`） |
@@ -109,7 +109,7 @@ export default function App() {
 
 ## 用 `fields` 预声明字段
 
-在 `useForm({ fields })` 中声明的字段在表单创建时即已生效，即使对应的 `<Field>` 组件尚未挂载（例如位于未打开的标签页、折叠面板或虚拟列表视口之外），其校验规则和联动依然有效。你也可以把 `title`、`decorator`、`component` 等 UI 配置一并声明在 `fields` 中，JSX 里只需写 `<Field name="city" />` 即可渲染：
+`useForm({ fields })` 声明的字段在表单创建时即生效，对应 `<Field>` 未挂载（如未打开的标签页、折叠面板或虚拟列表视口外）时，校验和联动照常运行。`title`、`decorator`、`component` 等 UI 配置也能一并写在 `fields` 里，JSX 中只需 `<Field name="city" />`：
 
 ```tsx preview play=tabs
 import { Field, Form, Watch, useForm, type Draft } from '@shikiform/react';

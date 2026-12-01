@@ -21,9 +21,9 @@ description: 使用 Field 绑定字段路径，通过 decorator 与 component �
 | `name` | 字段路径，相对于外层的 `<ObjectField>` 或数组行解析 |
 | `rules` / `required` | 挂载期校验规则，组件卸载时自动移除；持久化规则请写在 `fields` 或 `reaction` 中，详见 [规则写在哪决定「卸载后是否还校验」](/guide/validation#规则写在哪决定卸载后是否还校验) |
 | `enum` | 静态选项（如 `[{ label, value }]`、`['a', 'b']`）或异步数据源 `SomeEnum.with(params)`，详见 [选项写在 JSX 里](#选项写在-jsx-里) |
-| `visible` / `disabled` / `readOnly` / `omit` | 四个布尔。`reaction` 写入的同名 `$` 状态优先于 JSX |
+| `visible` / `disabled` / `readOnly` / `omit` | 四个布尔开关。`reaction` 写入的同名 `$` 状态优先于 JSX |
 | `title` / `description` | 传递给装饰器的标题与补充说明 |
-| `decorator` / `component` | 接收组件本身或 `[Component, props]` 元组。元组中的 `props` 会与组件的完整属性类型进行严格校验；使用 `FieldKit` 注册后，也可以直接传注册名字符串（如 `"Input"` 或 `["Input", props]`），见 [登记一次](/guide/headless#登记一次) |
+| `decorator` / `component` | 接收组件本身或 `[Component, props]` 元组。元组中的 `props` 按组件属性类型校验；使用 `FieldKit` 注册后，也可以直接传注册名字符串（如 `"Input"` 或 `["Input", props]`），见 [登记一次](/guide/headless#登记一次) |
 | `children` | 直接传入控件元素（如 `<Input />`）或 render prop `(field) => …`，用来替代 `component` |
 
 `visible` 为 false 时，`<Field>` 返回 `null`。`omit` 不影响渲染。校验与提交见 [四个布尔](/guide/concepts#四个布尔)。
@@ -62,7 +62,7 @@ export default function App() {
 }
 ```
 
-当使用 `component={[MyInput, { placeholder: '…' }]}` 时，引擎会把合并后的 `componentProps` 直接作为 props 传给 `MyInput`（`decoratorProps` 同理）。注意这包属性中不包含 `value` 和 `onChange`，字段的数据绑定依然通过 `connect` 或在组件内调用 `useField()` 完成。
+使用 `component={[MyInput, { placeholder: '…' }]}` 时，合并后的 `componentProps` 直接透传给 `MyInput`（`decoratorProps` 同理）。其中不包含 `value` 和 `onChange`，数据绑定由 `connect` 或组件内的 `useField()` 完成。
 
 ## UI 状态三层叠加
 
@@ -120,7 +120,7 @@ export default function App() {
 
 ## 选项写在 JSX 里
 
-下拉框、单选框、多选框组等选择类字段，可以直接在 `<Field>` 上通过 `enum` 传入选项数据，无需提前在 `fields` 中声明。使用 `connect` 或 `useField()` 适配的选择控件会通过 `field.options` 读取这些选项，阅读态下也可据此反显为对应的标签文案。
+下拉框、单选框、多选框组等选择类字段，可以直接在 `<Field>` 上通过 `enum` 传入选项数据，无需提前在 `fields` 中声明。用 `connect` 或 `useField()` 适配的选择控件通过 `field.options` 读取这些选项，阅读态下也据此显示对应标签。
 
 ```tsx preview
 import { Form, typed, useField, useForm } from '@shikiform/react';
@@ -201,6 +201,6 @@ const F = typed(form)
 <F.ArrayField name="items">{(row) => <row.Field name="name" component={[Input]} />}</F.ArrayField>
 ```
 
-生成的组件依然遵守相对路径作用域规则，`row.Field` 会自动按单行数据类型进行字段名检查。详见 [typed](/reference/react-hooks#typed)。
+生成的组件遵守相对路径作用域规则，`row.Field` 按单行类型检查字段名。详见 [typed](/reference/react-hooks#typed)。
 
 下一步：[字段路径与结构](/guide/structures)，了解 `ObjectField`、`ArrayField` 与 `TreeField` 的相对路径作用域。

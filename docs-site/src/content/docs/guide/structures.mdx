@@ -94,7 +94,7 @@ export default function App() {
 }
 ```
 
-数组与作用域的几个规则：
+数组与作用域规则：
 
 - 指定 `rowKey="id"` 后，每行的字段状态绑定到该主键；若行对象没有业务主键，引擎以对象引用作为稳定标识，无需额外构造临时 id。上移、下移或删除行时，`errors`、`touched` 等状态随数据行一起移动。
 - `fields` 中的 `'contacts.*.name'` 是行模板，作用于当前及后续新增的所有行；固定下标 `'contacts.0.name'` 绑定第 0 个位置，行重排后作用于新的第 0 行。需要状态跟随数据行移动时使用行模板或 [`reaction.each`](/guide/linkage#reactioneach每一行一个实例)。
@@ -136,7 +136,7 @@ d.items.$value.push(row)             // 追加一行
 d.items.$value.splice(index, 1)      // 删除一行，后续行前移
 ```
 
-如果需要根据全部选中项重新生成列表，可以整体赋值，例如 `d.items.$value = selectedIds.map(makeRow)`。只追加一行时用 `push`，会保留已有行，并走与 `useArrayField().push` 相同的行操作。数组草稿上 `delete items[i]` 会留下空位，长度不变。已注册的树使用树操作。
+根据选中项重建整表时再整体赋值（如 `d.items.$value = selectedIds.map(makeRow)`）。只追加一行用 `push`，保留已有行并走与 `useArrayField().push` 相同的行操作。数组草稿上 `delete items[i]` 会留下空位且长度不变；已注册的树使用 `useTreeField()` 操作。
 
 `$componentProps` 等对象型 UI 状态支持按键深合并，见 [UI 状态三层叠加](/guide/field#ui-状态三层叠加)。
 

@@ -115,7 +115,7 @@ export default function App() {
 - `F = typed(form)` 返回的 `F.ArrayField` 向子函数传入按行类型约束的 `row.Field`；自定义行组件内可用 `useIndex()` 与 `useRecord<Contact>()` 读取行号和行数据。
 - 没有业务主键的对象行会自动按对象引用追踪身份，重排后报错和 `touched` 状态仍跟着原行走，正在编辑的输入框也不会失焦；数据本身带唯一 ID 时再传 `rowKey`。在同一次 `batch` 里混用数组句柄方法（`move` / `swap` / `remove` 等）和草稿数组方法（`push`、`splice`、`sort`、`reverse`）时，会按代码调用顺序生效：改过的单元格跟着行移动，删掉的行不会复活，含重复值的普通数组和 `reverse()` 也按顺序作用在最新数据上。
 - `array.dragProps(index)` 提供原生 HTML5 拖放属性（不同数组之间互不响应），拖放到目标行自动调用 `move`。
-- **非数组值保护**：如果字段当前值被外部改成了非数组（例如字符串、数字或 `BigInt`），继续调用旧数组句柄上的 `push` / `insert` / `remove` / `move` / `swap` / `replace` 时，仅 `null` / `undefined` 允许初始化为空数组；其它非数组值在开发环境会抛出带修复指引的 `ShikiUsageError`，生产环境则忽略该次操作以保护原数据不被覆盖。
+- **非数组值保护**：字段当前值若被改成非数组（如字符串、数字、BigInt），在旧数组句柄上调用 `push` / `insert` / `remove` / `move` / `swap` / `replace` 时，仅 `null` / `undefined` 允许初始化为空数组；其他非数组值在开发环境抛出带修复指引的 `ShikiUsageError`，生产环境忽略本次操作以保护原数据。
 
 ## 不可编辑状态控制
 
@@ -135,7 +135,7 @@ form.batch((d) => { d.contacts.$readOnly = true })  // 仅将当前数组设为�
 
 在 `<ArrayField>` 的容器组件中调用 `useArrayField()`，读取句柄上的 `errors` 和 `warnings`（仅包含这一层数组自身的消息，不含子字段；要连子字段一起看，读 draft 的 `$errors`）。一旦报错显示出来，之后每次增删、移动或替换行都会立即重检该层数组，方便用户改对后即时消错（修改单个单元格不会触发整组重检）。
 
-`useArrayField()` 必须在 `<ArrayField>` 里面（容器或子组件内），与 `<ArrayField>` 平级会抛错；不要把数组级错误写在每一行的渲染函数里（数组为空时行函数不跑，有多行时又会重复画）。
+`useArrayField()` 必须在 `<ArrayField>` 里面（容器或子组件内），与 `<ArrayField>` 平级会抛错；不要把数组级错误写在每一行的渲染函数里（数组为空时行函数不执行，有多行时又会重复渲染）。
 
 ```tsx preview
 import type { ReactNode } from 'react';
