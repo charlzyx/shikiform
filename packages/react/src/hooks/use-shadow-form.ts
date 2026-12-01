@@ -1,5 +1,5 @@
 import { isFieldErrors } from '@shikiform/core'
-import { createForm, engineOf, normalizePath, parentPath, ShikiUsageError } from '@shikiform/core/internal'
+import { createEngine, engineOf, normalizePath, parentPath, ShikiUsageError } from '@shikiform/core/internal'
 import type { FieldError, FormEngine, FormInstance, FormOptions } from '@shikiform/core/internal'
 import { isPlainObject, linkShadowRows, mergeShadowValues } from './shadow-writeback'
 import { ArrayContext, FormContext, useScope } from '../context'
@@ -151,7 +151,7 @@ export function useShadowFormOver<TValues = Record<string, any>, TContext = unkn
   }, [])
 
   const rowLinks = useRef(new WeakMap<object, Map<string, string>>())
-  const build = useCallback((explicitInit: TValues | Partial<TValues> | undefined, hasExplicitInit: boolean) => {
+  const build = useCallback((explicitInit: TValues | Partial<TValues> | undefined, hasExplicitInit: boolean, deferEnumLoads = false) => {
     const current = optionsRef.current
     const { host, targetPath: path, isAdd: addMode } = bindingRef.current
     const forked = host ? host.forkOptions(addMode ? `${path}.*` : path) : undefined
@@ -186,7 +186,7 @@ export function useShadowFormOver<TValues = Record<string, any>, TContext = unkn
         ? { ...forked?.messages, ...current.formOptions?.messages }
         : undefined
 
-    const draft = createForm<TValues>({
+    const draft = createEngine<TValues>({
       ...forked,
       ...current.formOptions,
       ...(messages ? { messages } : {}),
@@ -194,7 +194,7 @@ export function useShadowFormOver<TValues = Record<string, any>, TContext = unkn
       initialValues,
       ...(fields ? { fields: fields as FormOptions<TValues>['fields'] } : {}),
       effects: current.effects,
-    })
+    }, deferEnumLoads)
     if (host && !addMode && !current.merge) {
       rowLinks.current.set(draft, linkShadowRows(engineOf(draft), host, draft.values, host.getValue(path as never)))
     }
@@ -209,7 +209,7 @@ export function useShadowFormOver<TValues = Record<string, any>, TContext = unkn
     context: TContext | undefined
     target: WriteTarget | null
   }>(() => ({
-    form: build(undefined, false),
+    form: build(undefined, false, true),
     visible: false,
     loading: false,
     submitting: false,
@@ -218,8 +218,21 @@ export function useShadowFormOver<TValues = Record<string, any>, TContext = unkn
   }))
   const stateRef = useRef(state)
   stateRef.current = state
+  const activeFormRef = useRef(state.form)
+  const replaceForm = useCallback((next: FormInstance<TValues>) => {
+    if (activeFormRef.current !== next) {
+      engineOf(activeFormRef.current).dispose()
+      activeFormRef.current = next
+    }
+  }, [])
   const seq = useRef(0)
-  useEffect(() => () => { seq.current++ }, [])
+  useEffect(() => {
+    if (stateRef.current.visible) engineOf(activeFormRef.current).resumeEnumLoads()
+    return () => {
+      seq.current++
+      engineOf(activeFormRef.current).dispose()
+    }
+  }, [])
 
   const prevScopeRef = useRef(options.scopeKey)
   useEffect(() => {
@@ -229,6 +242,7 @@ export function useShadowFormOver<TValues = Record<string, any>, TContext = unkn
     const wasVisible = stateRef.current.visible
     const prevContext = stateRef.current.context
     if (wasVisible || stateRef.current.loading || stateRef.current.submitting) {
+      engineOf(activeFormRef.current).dispose()
       setState((prev) => ({
         ...prev,
         visible: false,
@@ -246,6 +260,8 @@ export function useShadowFormOver<TValues = Record<string, any>, TContext = unkn
       const ticket = ++seq.current
       const target = snapshotTarget()
       if (typeof init === 'function') {
+        const nextForm = build({} as TValues, true)
+        replaceForm(nextForm)
         setState((prev) => ({
           ...prev,
           visible: true,
@@ -253,15 +269,17 @@ export function useShadowFormOver<TValues = Record<string, any>, TContext = unkn
           submitting: false,
           context,
           target,
-          form: build({} as TValues, true),
+          form: nextForm,
         }))
         try {
           const loaded = await (init as () => TValues | Partial<TValues> | Promise<TValues | Partial<TValues>>)()
           if (ticket !== seq.current) return
+          const loadedForm = build(safeClone(loaded) as TValues, loaded !== undefined)
+          replaceForm(loadedForm)
           setState((prev) => ({
             ...prev,
             loading: false,
-            form: build(safeClone(loaded) as TValues, loaded !== undefined),
+            form: loadedForm,
           }))
         } catch (error) {
           if (ticket !== seq.current) return
@@ -270,21 +288,24 @@ export function useShadowFormOver<TValues = Record<string, any>, TContext = unkn
         }
         return
       }
+      const nextForm = build(safeClone(init) as TValues | undefined, init !== undefined)
+      replaceForm(nextForm)
       setState({
         visible: true,
         loading: false,
         submitting: false,
         context,
         target,
-        form: build(safeClone(init) as TValues | undefined, init !== undefined),
+        form: nextForm,
       })
     },
-    [build, snapshotTarget],
+    [build, replaceForm, snapshotTarget],
   )
 
   const cancel = useCallback(() => {
     seq.current += 1
     const context = stateRef.current.context
+    engineOf(activeFormRef.current).dispose()
     setState((prev) => ({ ...prev, visible: false, loading: false, submitting: false, context: undefined, target: null }))
     optionsRef.current.onCancel?.(context)
   }, [])

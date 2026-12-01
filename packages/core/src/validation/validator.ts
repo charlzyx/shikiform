@@ -357,6 +357,7 @@ export class Validator {
       field.validating = true
       notifier.bumpPath(field.path)
       scheduler.bumpMeta()
+      if (!scheduler.flushing) notifier.emit()
     }
     const task = (async () => {
       // A validator we stop awaiting (abort mid-list) must not reject unhandled.
@@ -633,18 +634,17 @@ export class Validator {
   clearAll(path?: string): void {
     const { scheduler } = this.deps
     if (scheduler.writes.stageAction(() => this.clearAll(path))) return
-    if (path) path = normalizePath(path)
-    this.clearExternalWhere(scopeTest(path))
-    this.clearSchemaMessages(path)
-    for (const [fieldPath] of this.store.fields) {
-      if (path && fieldPath !== path && !fieldPath.startsWith(path + '.')) continue
-      this.setWarnings(fieldPath, [])
-      this.setErrors(fieldPath, [])
-    }
-    if (!scheduler.flushing) {
-      scheduler.enqueueFromDirty()
-      scheduler.flush()
-    }
+    scheduler.holdFlush(() => {
+      const target = path ? normalizePath(path) : undefined
+      this.clearExternalWhere(scopeTest(target))
+      this.clearSchemaMessages(target)
+      for (const [fieldPath] of this.store.fields) {
+        if (target && fieldPath !== target && !fieldPath.startsWith(target + '.')) continue
+        this.setWarnings(fieldPath, [])
+        this.setErrors(fieldPath, [])
+      }
+      if (!scheduler.flushing) { scheduler.enqueueFromDirty(); scheduler.flush() }
+    })
   }
 
   private clearSchemaMessages(path?: string): void {

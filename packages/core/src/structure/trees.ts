@@ -158,6 +158,7 @@ export class TreeOps {
     const [oldIds, newIds] = transition()
     if (scheduler.valueCommit) scheduler.enqueueFromDirty()
     const reindexed = reindexById(store.fields, oldIds, newIds)
+    for (const { model } of reindexed.moved) store.recordParents(model.path)
     const moved = movedFieldPaths(reindexed)
     store.onReindex?.(reindexed, oldIds, newIds)
     scheduler.reindexRows(oldIds, newIds)

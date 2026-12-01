@@ -235,15 +235,27 @@ export function useQueryTable<TValues, TParams = TValues, TRow = unknown, TExtra
     if (form.getValue(selectedPath as never) == null) form.setValue(selectedPath as never, [] as never)
   }
 
-  const version = useSyncExternalStore(
-    (onStoreChange) => {
+  const subscribeMeta = useCallback(
+    (onStoreChange: () => void) => {
       const stops = [pagePath, sizePath, selectedPath].map((path) => form.subscribePath(path, onStoreChange))
       return () => stops.forEach((stop) => stop())
     },
+    [form, pagePath, sizePath, selectedPath],
+  )
+  const version = useSyncExternalStore(
+    subscribeMeta,
     () => form.getPathVersion(pagePath) + form.getPathVersion(sizePath) * 17 + form.getPathVersion(selectedPath) * 131,
     () => 0,
   )
   void version
+
+  const mountedRef = useRef(true)
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
 
   const pageRef = useRef(1)
   const sizeRef = useRef(sizeDefault)
@@ -302,7 +314,7 @@ export function useQueryTable<TValues, TParams = TValues, TRow = unknown, TExtra
     })
     // Loaded rows are the baseline: `dirty` means the user changed this page, and `reset()` returns to it.
     form.setInitialValues(setAt(form.initial, rowsPath, safeClone(pageRows)))
-  }, [rowsPath, queried.data, mode === 'client' ? `${page}:${pageSize}` : ''])
+  }, [form, rowsPath, queried.data, mode === 'client' ? `${page}:${pageSize}` : ''])
   const data = mode === 'client' ? full.slice(Math.max(0, page - 1) * pageSize, Math.max(0, page - 1) * pageSize + pageSize) : full
   const total = mode === 'client' ? full.length : (queried.data?.total ?? 0)
 
@@ -351,6 +363,7 @@ export function useQueryTable<TValues, TParams = TValues, TRow = unknown, TExtra
         } catch {
           return
         }
+        if (!mountedRef.current) return
       }
       const params = readParams()
       const currentSize = sizeRef.current

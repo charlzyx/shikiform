@@ -69,6 +69,37 @@ export function pathSegments(path: string): string[] {
     }
     if (ch === '[') {
       push()
+      let cursor = i + 1
+      while (cursor < path.length && /\s/.test(path[cursor]!)) cursor += 1
+      const quote = path[cursor]
+      if (quote === "'" || quote === '"') {
+        let key = ''
+        let j = cursor + 1
+        let closed = false
+        while (j < path.length) {
+          const c = path[j]!
+          if (c === '\\' && j + 1 < path.length) {
+            key += path[j + 1]!
+            j += 2
+            continue
+          }
+          if (c === quote) {
+            closed = true
+            j += 1
+            break
+          }
+          key += c
+          j += 1
+        }
+        if (closed) {
+          while (j < path.length && /\s/.test(path[j]!)) j += 1
+          if (path[j] === ']') {
+            out.push(key)
+            i = j + 1
+            continue
+          }
+        }
+      }
       const end = path.indexOf(']', i + 1)
       if (end < 0) {
         token = path.slice(i)

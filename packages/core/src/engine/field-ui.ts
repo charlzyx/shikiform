@@ -140,13 +140,20 @@ export class FieldUi {
 
   private apply(path: string, key: UiKey, patch: Patch): boolean {
     const field = this.store.ensure(path)
-    const before = resolve(field, key, undefined, field.uiEffect?.[key])
-    const next = patch(field.uiEffect?.[key])
+    const prevEffect = field.uiEffect?.[key]
+    const before = resolve(field, key, undefined, prevEffect)
+    const next = patch(prevEffect)
     const effects = { ...field.uiEffect }
     if (next) effects[key] = next
     else delete effects[key]
     field.uiEffect = effects
-    if (deepSame(before, resolve(field, key, undefined, next))) return false
+    const resolvedChanged = !deepSame(before, resolve(field, key, undefined, next))
+    if (!resolvedChanged) {
+      // Reaction reads do not see the JSX layer, so skip `markDirty`, but still bump the path when
+      // the reaction layer itself changed (e.g. `replace: true` / `DELETE` / restoring JSX).
+      if (!sameUiEffect(prevEffect, next)) this.notifier.bumpPath(path)
+      return false
+    }
     this.notifier.bumpPath(path)
     this.scheduler.markDirty(`${path}:${key}`)
     return true
@@ -278,8 +285,17 @@ function resolve(field: UiHolder | undefined, key: UiKey, jsx: unknown, effect: 
 /** Structural comparison through plain objects and arrays; identity for functions, elements, instances. */
 function deepSame(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true
+  if (a instanceof Assign || b instanceof Assign) {
+    return a instanceof Assign && b instanceof Assign && deepSame(a.value, b.value)
+  }
   if (!isPatchable(a) || !isPatchable(b) || Array.isArray(a) !== Array.isArray(b)) return false
   const ak = Object.keys(a)
   if (ak.length !== Object.keys(b).length) return false
   return ak.every((k) => Object.prototype.hasOwnProperty.call(b, k) && deepSame((a as any)[k], (b as any)[k]))
+}
+
+function sameUiEffect(a: UiEffect | undefined, b: UiEffect | undefined): boolean {
+  if (a === b) return true
+  if (!a || !b) return false
+  return !!a.replace === !!b.replace && deepSame(a.value, b.value)
 }

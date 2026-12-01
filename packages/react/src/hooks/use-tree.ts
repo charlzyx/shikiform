@@ -145,6 +145,8 @@ export function useTreeAt(path: string | null, opts?: TreeOptions, subscribe = t
 }
 
 function toPos(raw: string): Pos | undefined {
-  const pos = raw.split('.').map(Number)
-  return pos.every(Number.isInteger) ? pos : undefined
+  if (!raw) return undefined
+  const parts = raw.split('.')
+  if (!parts.every((part) => /^(?:0|[1-9]\d*)$/.test(part))) return undefined
+  return parts.map(Number)
 }

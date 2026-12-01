@@ -1,6 +1,6 @@
 import React from 'react'
 import type { ComponentProps, ComponentType, FormEvent, FormHTMLAttributes, ReactNode } from 'react'
-import { memo, useContext, useEffect, useMemo, useRef } from '../compat/react-compat'
+import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef } from '../compat/react-compat'
 import { isFieldErrors, SubmitSupersededError } from '@shikiform/core'
 import { engineOf } from '@shikiform/core/internal'
 import type { ArrayPath, Draft, FieldEnum, FieldError, FieldPath, FormInstance, PathValue, UiName } from '@shikiform/core/internal'
@@ -12,6 +12,7 @@ import { FieldContext } from '../field-context'
 import { useField, useNamedField, type ControlValueGuard, type FieldBinding, type FieldSlot, type RegisteredComponentSlot, type RegisteredDecoratorSlot } from '../hooks/use-field'
 import { useTreeField } from '../hooks/use-tree'
 import { useWatch } from '../hooks/use-watch'
+import { applyJsxField } from '../hooks/field-lifecycle'
 import { resolveName } from '../hooks/resolve-name'
 import { ShikiUsageError } from '@shikiform/core/internal'
 import { emptySlot } from '@shikiform/core/internal'
@@ -20,6 +21,7 @@ import { FieldKit, type FieldKitSpec } from '../field-kit'
 import { VirtualRows } from './virtual-rows'
 
 const ROOT_SCOPE = { path: '', index: -1 }
+const useCommitEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect
 
 /** Submit callbacks of `<Form>` (and the antd `Submit` button's own `onSubmit`). */
 export interface FormSubmitHandlers<T> {
@@ -112,8 +114,9 @@ export function Form<T, TSubmit = T>({ form, children, onSubmit, onInvalid, onSu
       let tries = 0
       const run = () => {
         focusFirstError(ref.current, errors, prefix)
-        const focused = document.activeElement
-        if (focused && focused !== document.body) return
+        const doc = ref.current?.ownerDocument ?? document
+        const focused = doc.activeElement
+        if (focused && focused !== doc.body) return
         if (++tries >= 5) return
         timer = setTimeout(run, 0)
       }
@@ -311,9 +314,13 @@ export function ObjectField<TScope = any>({
   const form = useRequiredForm(`<ObjectField name="${String(name)}">`)
   const scope = useScope()
   const path = resolveName(form, scope, String(name))
-  if (visible !== undefined || disabled !== undefined || readOnly !== undefined || omit !== undefined) {
-    form.registerField(path, { visible, disabled, readOnly, omit })
-  }
+  const release = useRef<(() => void) | undefined>(undefined)
+  useCommitEffect(() => () => release.current?.(), [
+    form, path, visible !== undefined, disabled !== undefined, readOnly !== undefined, omit !== undefined,
+  ])
+  useCommitEffect(() => {
+    release.current = applyJsxField(form, path, { visible, disabled, readOnly, omit })
+  })
   const next = useMemo(() => ({ path, index: -1 }), [path])
   return <ScopeContext.Provider value={next}>{children}</ScopeContext.Provider>
 }
@@ -494,11 +501,13 @@ export function TreeField<TScope = any>({
   rowKey?: string
   children: (node: TreeNodeRender) => ReactNode
 }): React.ReactElement {
+  const form = useRequiredForm(`<TreeField name="${String(name)}">`)
   const tree = useTreeField(String(name), { childrenKey, rowKey })
   const identMap = useRef(new WeakMap<object, string>())
   const identSeq = useRef(0)
-  const resolvedChildrenKey = childrenKey ?? 'children'
-  const resolvedRowKey = rowKey ?? 'id'
+  const cfg = form.treeConfig(tree.treePath)
+  const resolvedChildrenKey = childrenKey ?? cfg.childrenKey
+  const resolvedRowKey = rowKey ?? cfg.rowKey
   const ctx: TreeFrameCtx = {
     treePath: tree.treePath,
     childrenKey: resolvedChildrenKey,

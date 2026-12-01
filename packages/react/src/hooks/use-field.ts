@@ -6,7 +6,7 @@ import type { FieldEnum, FieldPath, FieldUiSpec, PathValue, UiName } from '@shik
 import { uiId } from '@shikiform/core/internal'
 import type { RulesInput } from '@shikiform/core/internal'
 import { ShikiUsageError } from '@shikiform/core/internal'
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from '../compat/react-compat'
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from '../compat/react-compat'
 import { useRequiredForm, useScope } from '../context'
 import { useFieldGroupRegistration } from '../field-group'
 import { applyJsxField, claimPrimaryField } from './field-lifecycle'
@@ -238,9 +238,11 @@ export function useNamedField(name: string, options?: UseFieldOptions, primaryFi
   const path = resolveName(form, scope, String(name))
   const ui = options?.ui
   if (ui && process.env.NODE_ENV !== 'production') warnInstanceOptions(path, ui, options!)
+  const validatorRefs = useRef<Array<((value: any, ctx: any) => any) | undefined>>([])
+  const validatorWrappers = useRef<Array<((value: any, ctx: any) => any) | undefined>>([])
   const spec = options && !ui
     ? {
-        rules: options.rules,
+        rules: stabilizeJsxRules(options.rules, validatorRefs.current, validatorWrappers.current),
         required: options.required,
         visible: options.visible,
         disabled: options.disabled,
@@ -260,8 +262,9 @@ export function useNamedField(name: string, options?: UseFieldOptions, primaryFi
   })
   useJsxEnum(form, path, ui ? undefined : options?.enum)
   useFieldGroupRegistration(path)
+  const subscribePath = useCallback((onStoreChange: () => void) => form.subscribePath(path, onStoreChange), [form, path])
   const version = useSyncExternalStore(
-    (onStoreChange) => form.subscribePath(path, onStoreChange),
+    subscribePath,
     () => form.getPathVersion(path),
     () => form.getPathVersion(path),
   )
@@ -289,8 +292,12 @@ const ZERO = () => 0
  */
 export function useUiNode(form: FormEngine<any, any>, path: string, ui: string | undefined, kind: 'field' | 'node', primaryField = false): void {
   const id = ui ? uiId(path, ui) : ''
+  const subscribeUi = useCallback(
+    (onStoreChange: () => void) => (ui ? form.subscribePath(id, onStoreChange, 'ui') : NO_UI()),
+    [form, id, ui],
+  )
   const version = useSyncExternalStore(
-    ui ? (onStoreChange) => form.subscribePath(id, onStoreChange, 'ui') : NO_UI,
+    subscribeUi,
     ui ? () => form.getPathVersion(id, 'ui') : ZERO,
     ui ? () => form.getPathVersion(id, 'ui') : ZERO,
   )
@@ -346,4 +353,34 @@ function uiLayer(options: UseFieldOptions, path: string): FieldUiSpec | undefine
   const { title, description, component, decorator } = options
   if (title === undefined && description === undefined && component === undefined && decorator === undefined) return undefined
   return normalizeUiSpec({ title, description, component, decorator }, `<Field name="${path}"${options.ui ? ` ui="${options.ui}"` : ''}>`) as FieldUiSpec
+}
+
+/**
+ * Keep inline JSX `validator` closures at one function identity per rule slot so re-renders (such as
+ * `validating` flipping true during async validation) do not make `setRules` abort the in-flight check.
+ */
+function stabilizeJsxRules(
+  input: RulesInput | undefined,
+  refs: Array<((value: any, ctx: any) => any) | undefined>,
+  wrappers: Array<((value: any, ctx: any) => any) | undefined>,
+): RulesInput | undefined {
+  if (input == null) {
+    refs.length = 0
+    return input
+  }
+  const wrapOne = (item: any, index: number) => {
+    if (!item || typeof item !== 'object' || '~standard' in item || typeof item.validator !== 'function') {
+      refs[index] = undefined
+      return item
+    }
+    refs[index] = item.validator
+    const wrapper = (wrappers[index] ??= (value: any, ctx: any) => refs[index]!(value, ctx))
+    return { ...item, validator: wrapper }
+  }
+  if (Array.isArray(input)) {
+    refs.length = input.length
+    return input.map((item, index) => wrapOne(item, index))
+  }
+  refs.length = 1
+  return wrapOne(input, 0)
 }

@@ -137,8 +137,9 @@ export function useArrayTableOver<TRow = any>(
   const rows = array.keys
   const paging = options.pagination === false ? null : (options.pagination ?? {})
   const server = !!paging && paging.total !== undefined
-  const [local, setLocal] = useState({ page: paging?.current ?? 1, pageSize: paging?.pageSize ?? 10 })
-  const pageSize = paging ? (server ? (paging.pageSize ?? local.pageSize) : local.pageSize) : Math.max(rows.length, 1)
+  const [local, setLocal] = useState({ page: paging?.current ?? 1, pageSize: Math.max(1, paging?.pageSize ?? 10) })
+  const rawPageSize = paging ? (server ? (paging.pageSize ?? local.pageSize) : local.pageSize) : Math.max(rows.length, 1)
+  const pageSize = Math.max(1, rawPageSize)
   const total = server ? paging!.total! : rows.length
   const pageCount = Math.max(1, Math.ceil(total / pageSize))
   const rawPage = paging ? (server ? (paging.current ?? local.page) : local.page) : 1
@@ -214,7 +215,7 @@ export function useArrayTableOver<TRow = any>(
       if (key === undefined) return false
       const hook = optionsRef.current.onRemove
       if (hook) {
-        setRemoving((prev) => [...prev, key])
+        setRemoving((prev) => (prev.includes(key) ? prev : [...prev, key]))
         try {
           await hook(index, record(index))
         } catch {

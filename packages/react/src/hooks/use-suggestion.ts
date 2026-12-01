@@ -99,5 +99,11 @@ export function useSuggestion(options: UseSuggestionOptions): SuggestionApi {
 }
 
 function keyOf(value: unknown): string {
-  return typeof value === 'string' ? value : JSON.stringify(value)
+  if (typeof value === 'string') return `s:${value}`
+  if (value === undefined) return 'u:'
+  try {
+    return `j:${JSON.stringify(value)}`
+  } catch {
+    return `o:${String(value)}`
+  }
 }

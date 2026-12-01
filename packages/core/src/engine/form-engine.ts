@@ -111,7 +111,7 @@ export class FormEngine<T = any, TSubmit = T> implements FormInstance<T, TSubmit
   }
 
   resumeEnumLoads(): void { this.writer.resumeEnumLoads() }
-  dispose(): void { this.writer.dispose() }
+  dispose(): void { this.writer.dispose(); this.uiNodes.dispose() }
   /** Current values. Write with `setValue`, `batch`, or `reset(values)`. Development: a read-only view. */
   get values(): T {
     return (process.env.NODE_ENV !== 'production' ? readonlyValue(this.store.values, '') : this.store.values) as T

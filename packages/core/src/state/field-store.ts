@@ -73,16 +73,21 @@ export class FieldStore<T = any> {
     if (!sameEnumMembership(prev, options)) this.enumVersion += 1
   }
 
+  /** Record all ancestor paths of `path` so parent-level flag/replacement/dirty checks visit it. */
+  recordParents(path: string): void {
+    for (let cursor = parentPath(path); cursor; cursor = parentPath(cursor)) {
+      if (this.parents.has(cursor)) break
+      this.parents.add(cursor)
+    }
+  }
+
   /** The model at `path`, created on first touch. */
   ensure(path: string): FieldModel {
     let field = this.fields.get(path)
     if (!field) {
       field = createFieldModel(path)
       this.fields.set(path, field)
-      for (let cursor = parentPath(path); cursor; cursor = parentPath(cursor)) {
-        if (this.parents.has(cursor)) break
-        this.parents.add(cursor)
-      }
+      this.recordParents(path)
       this.onCreate?.(path)
     }
     return field

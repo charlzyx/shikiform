@@ -1,6 +1,6 @@
 import { showDraftPath, ShikiUsageError } from '../errors'
 import type { Scheduler } from '../effects/scheduler'
-import { createPatchDraft, isPatchable } from '../draft/patch'
+import { createPatchDraft, isPatchable, unwrapDraft } from '../draft/patch'
 import { unwrapReadonly } from '../draft/readonly'
 import { OBJECT_UI_KEYS, type UiEffect, type UiKey } from '../state/field-model'
 import type { FieldStore } from '../state/field-store'
@@ -148,7 +148,10 @@ export class UiNodes {
     if (process.env.NODE_ENV !== 'production') assertUiState(path, name, key)
     const prepared = prepareUiWrite(value)
     if (prepared !== undefined) value = prepared
-    else if (process.env.NODE_ENV !== 'production') value = unwrapReadonly(value)
+    else {
+      if (process.env.NODE_ENV !== 'production') value = unwrapReadonly(value)
+      value = unwrapDraft(value)
+    }
     const id = uiId(path, name)
     let op: WriteOp | undefined
     if (key === '$visible' || key === '$disabled' || key === '$readOnly') {
@@ -206,6 +209,14 @@ export class UiNodes {
       const left = (this.mounts.get(id) ?? 1) - 1
       if (left > 0) this.mounts.set(id, left)
       else this.mounts.delete(id)
+    }
+  }
+
+  /** Cancel any pending unmounted-UI warning timer when the form unmounts. */
+  dispose(): void {
+    if (this.timer !== undefined) {
+      clearTimeout(this.timer)
+      this.timer = undefined
     }
   }
 
@@ -270,7 +281,7 @@ function uiFlag(reaction: boolean | undefined, jsx: boolean | undefined, fallbac
 
 function assertUiDraftOpen(scheduler: Scheduler, path: string, name: string, key: string): void {
   const tracker = scheduler.current()
-  if (tracker?.recordWrites || scheduler.writes.depth > 0 || tracker) return
+  if (tracker?.recordWrites || (!tracker && scheduler.writes.depth > 0)) return
   if (process.env.NODE_ENV === 'production') return
   const shown = `${showDraftPath(path)}.$ui(${JSON.stringify(name)}).$${key}`
   throw new ShikiUsageError(

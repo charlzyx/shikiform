@@ -44,9 +44,11 @@ export function useWatch<T = any, S = unknown>(
       return value
     }
     const subscribe = (onStoreChange: () => void) => {
+      let active = true
       let stops: Array<() => void> = []
       let lastDeps: string[] | undefined
       const listen = () => {
+        if (!active) return
         const { deps } = form.trackSelector(select)
         if (lastDeps?.length === deps.length && lastDeps.every((dep, index) => dep === deps[index])) return
         for (const stop of stops) stop()
@@ -54,6 +56,7 @@ export function useWatch<T = any, S = unknown>(
           deps.length > 0
             ? deps.map((dep) =>
                 form.subscribeDep(dep, () => {
+                  if (!active) return
                   listen()
                   onStoreChange()
                 }),
@@ -63,6 +66,7 @@ export function useWatch<T = any, S = unknown>(
       }
       listen()
       return () => {
+        active = false
         for (const stop of stops) stop()
       }
     }

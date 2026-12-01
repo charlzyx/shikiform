@@ -128,6 +128,5 @@ export function useArrayAt(path: string | null, rowKey?: string): ArrayHandle<un
 }
 
 function toIndex(raw: string): number | undefined {
-  const index = Number(raw)
-  return Number.isInteger(index) ? index : undefined
+  return /^(?:0|[1-9]\d*)$/.test(raw) ? Number(raw) : undefined
 }

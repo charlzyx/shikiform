@@ -72,7 +72,9 @@ export function useColumnSettings(columns: readonly ColumnSettingInput[]): Colum
   const initial = useRef(columns)
   const [state, setState] = useState(() => ({ order: columns.map((column) => column.key), hidden: hiddenOf(columns), widths: {} as Record<string, number>, density: 'middle' as TableDensity }))
   const known = columns.map((column) => column.key)
-  const order = [...state.order.filter((key) => known.includes(key)), ...known.filter((key) => !state.order.includes(key))]
+  const knownRef = useRef(known)
+  knownRef.current = known
+  const order = mergeOrder(state.order, known)
   const byKey = new Map(columns.map((column) => [column.key, column]))
   const items: ColumnSetting[] = order.map((key) => ({
     key,
@@ -80,8 +82,6 @@ export function useColumnSettings(columns: readonly ColumnSettingInput[]): Colum
     show: !state.hidden.includes(key),
     width: state.widths[key] ?? byKey.get(key)?.width,
   }))
-  const orderRef = useRef(order)
-  orderRef.current = order
   const toggle = useCallback(
     (key: string) =>
       setState((prev) => ({ ...prev, hidden: prev.hidden.includes(key) ? prev.hidden.filter((item) => item !== key) : [...prev.hidden, key] })),
@@ -90,7 +90,8 @@ export function useColumnSettings(columns: readonly ColumnSettingInput[]): Colum
   const move = useCallback(
     (from: number, to: number) =>
       setState((prev) => {
-        const next = [...orderRef.current]
+        const next = mergeOrder(prev.order, knownRef.current)
+        if (from < 0 || from >= next.length) return prev
         const [item] = next.splice(from, 1)
         if (item === undefined) return prev
         next.splice(Math.min(Math.max(to, 0), next.length), 0, item)
@@ -103,13 +104,17 @@ export function useColumnSettings(columns: readonly ColumnSettingInput[]): Colum
   const [drag, setDrag] = useState<{ from: string | null; over: string | null }>({ from: null, over: null })
   const dragFrom = useRef<string | null>(null)
   const moveKey = useCallback(
-    (from: string, to: string) => {
-      const fromIndex = orderRef.current.indexOf(from)
-      const toIndex = orderRef.current.indexOf(to)
-      if (fromIndex < 0 || toIndex < 0 || fromIndex === toIndex) return
-      move(fromIndex, toIndex)
-    },
-    [move],
+    (from: string, to: string) =>
+      setState((prev) => {
+        const next = mergeOrder(prev.order, knownRef.current)
+        const fromIndex = next.indexOf(from)
+        const toIndex = next.indexOf(to)
+        if (fromIndex < 0 || toIndex < 0 || fromIndex === toIndex) return prev
+        const [item] = next.splice(fromIndex, 1)
+        next.splice(toIndex, 0, item!)
+        return { ...prev, order: next }
+      }),
+    [],
   )
   const dragProps = (key: string): ColumnDragProps => ({
     draggable: true,
@@ -151,6 +156,10 @@ export function useColumnSettings(columns: readonly ColumnSettingInput[]): Colum
     [JSON.stringify(items.map(({ key, show }) => [key, show]))],
   )
   return { items, visibleKeys, toggle, move, moveKey, setWidth, density: state.density, setDensity, reset, dragProps, drag }
+}
+
+function mergeOrder(order: readonly string[], known: readonly string[]): string[] {
+  return [...order.filter((key) => known.includes(key)), ...known.filter((key) => !order.includes(key))]
 }
 
 function hiddenOf(columns: readonly ColumnSettingInput[]): string[] {

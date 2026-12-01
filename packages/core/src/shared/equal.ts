@@ -128,21 +128,44 @@ export function differsExcept(a: unknown, b: unknown, path: string, skip: readon
     }
   }
 
+  const active: ActiveComparisons = { left: new WeakMap(), right: new WeakSet() }
+
+  function isPlain(value: object): boolean {
+    const proto = Object.getPrototypeOf(value)
+    return proto === Object.prototype || proto === null
+  }
+
   function differs(left: unknown, right: unknown, at: string): boolean {
+    if (process.env.NODE_ENV !== 'production') {
+      left = peelReadonly(left)
+      right = peelReadonly(right)
+    }
     if (Object.is(left, right)) return false
     if (!parents.has(at) || left == null || right == null || typeof left !== 'object' || typeof right !== 'object') {
-      return !deepEqual(left, right)
+      return !equal(left, right, active)
     }
-    if (Array.isArray(left) !== Array.isArray(right)) return true
-    if (Array.isArray(left) && Array.isArray(right) && left.length !== right.length) return true
-    const keys = new Set([...Object.keys(left), ...Object.keys(right)])
-    for (const key of keys) {
-      const child = at ? at + '.' + key : key
-      if (excluded.has(child)) continue
-      if (Array.isArray(left) && hasOwn(left, key) !== hasOwn(right, key)) return true
-      if (differs((left as Record<string, unknown>)[key], (right as Record<string, unknown>)[key], child)) return true
+    const leftArr = Array.isArray(left)
+    const rightArr = Array.isArray(right)
+    if (leftArr !== rightArr) return true
+    if (!leftArr && (!isPlain(left) || !isPlain(right))) return !equal(left, right, active)
+    if (leftArr && (left as unknown[]).length !== (right as unknown[]).length) return true
+    const seen = active.left.get(left)
+    if (seen || active.right.has(right)) return seen !== right
+    active.left.set(left, right)
+    active.right.add(right)
+    try {
+      const keys = new Set([...Object.keys(left), ...Object.keys(right)])
+      for (const key of keys) {
+        const child = at ? at + '.' + key : key
+        if (excluded.has(child)) continue
+        if (hasOwn(left, key) !== hasOwn(right, key)) return true
+        if (differs((left as Record<string, unknown>)[key], (right as Record<string, unknown>)[key], child)) return true
+      }
+      return false
+    } finally {
+      active.left.delete(left)
+      active.right.delete(right)
     }
-    return false
   }
   return differs(a, b, path)
 }

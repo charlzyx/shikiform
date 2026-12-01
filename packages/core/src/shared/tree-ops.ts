@@ -139,13 +139,14 @@ export function moveTreeNode(
   if (node == null) return refuse('treeSourceMissing')
   const parentPos = to.slice(0, -1)
   if (parentPos.length && isPosPrefix(from, parentPos)) return refuse('treeIntoSelf')
+  const removed = deleteNode(nodes, from, childrenKey)
+  if (!removed) return refuse('treeSourceMissing')
   if (canMove) {
-    const toParent = parentPos.length ? getNode(nodes, parentPos, childrenKey) : null
+    const toParent = parentPos.length ? getNode(removed, parentPos, childrenKey) : null
+    if (parentPos.length && toParent == null) return refuse('treeTargetMissing')
     const reason = canMove({ from, to, node, toParent })
     if (reason) return { ok: false, reason }
   }
-  const removed = deleteNode(nodes, from, childrenKey)
-  if (!removed) return refuse('treeSourceMissing')
   const tree = editSiblings(removed, parentPos, childrenKey, (siblings) => {
     const index = Math.min(Math.max(to[to.length - 1]!, 0), siblings.length)
     siblings.splice(index, 0, node)

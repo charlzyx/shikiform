@@ -66,6 +66,7 @@ export function useLazyCascader(options: UseLazyCascaderOptions): LazyCascaderAp
     if (existing) return existing
 
     node.loading = true
+    tree.current = [...tree.current]
     bump()
     const task = Promise.resolve()
       .then(async () => {

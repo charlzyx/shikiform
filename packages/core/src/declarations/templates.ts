@@ -52,6 +52,6 @@ export function rulesFromSpec(
   if (spec.rules === undefined && !spec.validator && !spec.warning) return undefined
   const rules = spec.rules !== undefined ? normalizeRules(spec.rules, where) : existing.filter((rule) => !rule.validator)
   if (spec.validator) rules.push({ validator: spec.validator })
-  if (spec.warning) rules.push({ validator: spec.warning })
+  if (spec.warning) rules.push({ validator: spec.warning, level: 'warning' })
   return rules
 }

@@ -47,9 +47,11 @@ export interface UseSubmitOptions<T, E> extends FormSubmitHandlers<T> {
  * return <button type={submit.type} disabled={submit.disabled} aria-busy={submit['aria-busy']} onClick={submit.onClick}>保存</button>
  * ```
  */
+const selectSubmitMeta = (d: Draft<any>) => ({ can: d.$canSubmit === true, submitting: d.$submitting === true })
+
 export function useSubmit<T = any, E extends ClickEvent = ClickEvent>(options?: UseSubmitOptions<T, E>): SubmitState<E> {
   const form = useRequiredForm<T>('<Submit> / useSubmit()')
-  const meta = useWatch((d: Draft<any>) => ({ can: d.$canSubmit === true, submitting: d.$submitting === true }))
+  const meta = useWatch(selectSubmitMeta)
   const own = options?.onSubmit !== undefined
   const onClick = options?.onClick
   const onSubmit = options?.onSubmit
