@@ -89,6 +89,17 @@ const table = useQueryTable({
 
 ```tsx preview
 import { Field, Form, useQueryTable } from '@shikiform/react';
+import {
+  Button,
+  Empty,
+  Input,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@site/ui';
 
 type Row = { id: string; name: string };
 type Values = { filters: { name: string }; list: Row[]; page: number; pageSize: number; selectedKeys: string[] };
@@ -111,26 +122,55 @@ export default function App() {
   const totalPages = Math.max(1, Math.ceil(table.total / table.pageSize));
   return (
     <Form form={table.form} onSubmit={() => table.submit()}>
-      <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginBottom: 12 }}>
         <Field<Values, 'filters.name'> name="filters.name">
           {(field) => (
-            <input aria-label="Filter by name" placeholder="Type, then search" value={field.value}
-              onChange={(event) => field.onChange(event.target.value)} onBlur={field.onBlur} />
+            <Input
+              size="sm"
+              style={{ width: 200 }}
+              aria-label="Filter by name"
+              placeholder="Type, then search"
+              value={field.value}
+              onChange={(event) => field.onChange(event.target.value)}
+              onBlur={field.onBlur}
+            />
           )}
         </Field>
-        <button type="submit">Search</button>
-        <button type="button" onClick={() => table.reset()}>Reset</button>
+        <Button type="submit" variant="primary" size="sm">Search</Button>
+        <Button type="button" variant="outline" size="sm" onClick={() => table.reset()}>Reset</Button>
       </div>
-      <table>
-        <thead><tr><th>Name</th></tr></thead>
-        <tbody>
-          {table.data.map((row) => <tr key={row.id}><td>{row.name}</td></tr>)}
-        </tbody>
-      </table>
-      <div style={{ display: 'flex', gap: 8, marginTop: 8, alignItems: 'center' }}>
-        <button type="button" disabled={table.page <= 1} onClick={() => table.setPage(table.page - 1)}>Previous</button>
-        <span>Page {table.page} / {totalPages} ({table.total} rows)</span>
-        <button type="button" disabled={table.page >= totalPages} onClick={() => table.setPage(table.page + 1)}>Next</button>
+      <Table compact striped>
+        <TableHead>
+          <TableRow>
+            <TableHeader>Name</TableHeader>
+          </TableRow>
+        </TableHead>
+        <TableBody>
+          {table.data.length === 0 ? (
+            <TableRow>
+              <TableCell><Empty compact title="No matching rows" /></TableCell>
+            </TableRow>
+          ) : (
+            table.data.map((row) => (
+              <TableRow key={row.id}>
+                <TableCell>{row.name}</TableCell>
+              </TableRow>
+            ))
+          )}
+        </TableBody>
+      </Table>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 10 }}>
+        <span style={{ fontSize: 12, color: 'var(--sf-ui-fg-muted)' }}>
+          Page {table.page} / {totalPages} ({table.total} rows)
+        </span>
+        <div style={{ display: 'inline-flex', gap: 6 }}>
+          <Button type="button" variant="outline" size="sm" disabled={table.page <= 1} onClick={() => table.setPage(table.page - 1)}>
+            Previous
+          </Button>
+          <Button type="button" variant="outline" size="sm" disabled={table.page >= totalPages} onClick={() => table.setPage(table.page + 1)}>
+            Next
+          </Button>
+        </div>
       </div>
     </Form>
   );

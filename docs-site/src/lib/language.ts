@@ -12,7 +12,7 @@ const englishLabels: Record<string, string> = {
   教程: "Tutorial", 总览: "Overview", "1. 字段与路径": "1. Fields and paths", "2. 状态与校验": "2. State and validation",
   "3. 联动与数组": "3. Effects and arrays", "4. 提交与进阶": "4. Submission and next steps",
   基础: "Fundamentals", 表单与字段: "Forms and fields", 核心概念: "Core concepts", 按路径读写: "Field paths",
-  字段路径与结构: "Objects and arrays", 字段状态: "Field state", 校验: "Validation", 提交与重置: "Submit and reset",
+  嵌套结构与作用域: "Nested structures", 字段状态与显隐: "Field state & flags", 校验: "Validation", 提交与重置: "Submit and reset",
   进阶: "Advanced", 联动: "Reactions and watches", 数组: "Arrays", 命名UI: "Named UI nodes", "命名 UI": "Named UI nodes",
   查询列表: "Query tables", 场景示例: "Examples", 表单与校验: "Forms and validation", 联动与显隐: "Effects and visibility",
   数组与树: "Arrays and trees", 表格与查询: "Tables and queries", 业务场景: "Business forms", 示例目录: "Playground",
