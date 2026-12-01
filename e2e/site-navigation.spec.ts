@@ -11,12 +11,13 @@ test('the deployment build contains the docs and every playground route, without
   }
 })
 
-test('tutorial pages keep framework previous/next navigation and retain the exercise', () => {
+test('tutorial pages keep framework previous/next navigation and retain the live example', () => {
   const html = readFileSync(path.resolve('dist/tutorial/2-state-rules/index.html'), 'utf8')
   expect(html).not.toContain('tutorial-nav')
   expect(html).toContain('/tutorial/1-start')
   expect(html).toContain('/tutorial/3-linkage-array')
-  expect(html).toContain('这一步')
+  expect(html).toContain('tutorial-play')
+  expect(html).toContain('字段状态与路径继承')
 })
 
 for (const [label, route, heading] of [
