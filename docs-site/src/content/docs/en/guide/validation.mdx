@@ -176,8 +176,10 @@ await form.submit(async (values) => {
 
 Rules in `fields` or effects survive component unmounting. JSX declarations last for the current mount. A tab that only hides its content keeps the field mounted. For a virtual list, declare rules in the model so offscreen rows validate.
 
-### Exercise
+### Example: validating unmounted fields
 
-Move the invite code rule into `defineEffects` (`d.code.$rules = [...]`), pass `effects` to `useForm`, and remove `rules` from the `code` `<Field>` while keeping the JSX rule on `nickname`. Leave the toggle unchecked and submit: `code` still validates while unmounted, whereas `nickname`'s JSX rule unmounts with its field.
+In the example below, `code` declares its required rule in `reaction` via `d.code.$rules`, while `nickname` declares its rule on `<Field rules>`. Neither input is mounted initially (**More details** is unchecked).
+
+Click **Submit** right away: `code` still blocks submission while unmounted, whereas `nickname`'s JSX rule stays inactive until mounted. Check **More details** and click **Submit** again to see both errors appear.
 
 <TutorialPlay id="10-declared" />

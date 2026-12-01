@@ -9,9 +9,11 @@ tableOfContents: false
 
 ## 4.1 Choose which fields to submit
 
-Enter `secret123` in both password fields and submit. The starter includes the confirmation in the payload.
+Fields like a password confirmation need to render and validate as usual without ending up in the submitted payload. Marking `<Field omit>` keeps the field visible and validated while excluding it from submission and `getSubmitValues()`.
 
-**Try it.** Set `omit` on `confirmPassword`. Add a validator that compares it with `ctx.record.password` and returns an error if the two differ. Submit again and check the payload. The form's reset button restores field values and clears the displayed result through `afterReset`. The toolbar reset restores the exercise code.
+In the example below, `confirmPassword` checks `ctx.record.password` inside a custom `validator`. `<Reset>` restores `initialValues` and calls `afterReset` to clear the displayed result (**Reset form** resets form values; the toolbar's **Reset** restores the example code).
+
+Enter mismatched passwords and blur to see the validation error, then enter `secret123` in both fields and click **Submit** to verify `confirmPassword` is omitted from the JSON. Click **Reset form** to clear the output and restore initial values.
 
 </div>
 

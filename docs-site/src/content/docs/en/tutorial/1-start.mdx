@@ -1,6 +1,6 @@
 ---
 title: "1. Fields and paths"
-description: "Bind an input and add a field inside an address object."
+description: "Bind top-level and nested object fields with useForm, Form, Field, and ObjectField."
 tableOfContents: false
 ---
 
@@ -9,9 +9,11 @@ tableOfContents: false
 
 ## 1.1 Bind your first field
 
-`useForm` creates the form state. `<Form>` shares it with child components and handles submit events, while `<Field>` connects a field to your input. A field render function gives you `id`, `title`, `value`, `onChange`, `onBlur`, and `errors` (or you can pass a `useField()` component via `component`). `<Submit>` from `@shikiform/react` disables itself automatically while submitting or when errors exist. Use `ObjectField` for nested objects, `ArrayField` for repeated rows, and `TreeField` for trees.
+`useForm` creates the form state. `<Form>` shares it with child components and handles submit events, while `<Field>` binds a field path to an input.
 
-**Try it.** Add `email: ''` to `initialValues` and render a field named `email`. Submit and check that the JSON contains both `name` and `email`.
+A field render function exposes `id`, `title`, `value`, `onChange`, `onBlur`, and `errors` (or you can pass a `useField()` component via `component`). `<Submit>` from `@shikiform/react` disables itself automatically while submitting or when errors exist. Pick the container by data shape: `Field` for values, `ObjectField` for nested objects, `ArrayField` for repeated rows, and `TreeField` for trees.
+
+The example below binds `name` and `email`. Fill in both inputs and click **Submit** to inspect the JSON payload.
 
 </div>
 
@@ -24,9 +26,9 @@ tableOfContents: false
 
 ## 1.2 Use relative paths
 
-The form has a top-level name and an address with a city. Inside `<ObjectField name="address">`, names resolve relative to the scope, so `city` maps to `address.city` (repeating `address.city` would resolve to `address.address.city`).
+`<ObjectField name="address">` scopes nested field names: `city` and `street` inside it resolve to `address.city` and `address.street` (repeating `address.city` would resolve to `address.address.city`).
 
-**Try it.** Add `street` to the initial address and render the corresponding field inside the object scope. Submit and inspect both address properties.
+The example extracts a reusable `TextInput` backed by `useField<string>()` and passes extra props through `component={[TextInput, { placeholder }]}`. Enter a street and click **Submit** to see the nested `address` object in the payload.
 
 </div>
 

@@ -9,7 +9,7 @@ tableOfContents: false
 
 ## 2.1 Inherit field state
 
-A handle's `$` properties address field state (`$value`, `$visible`, `$required`), while bare property names navigate to child fields:
+Inside effects, `$`-prefixed properties read or write a field's own state (`$value`, `$visible`, `$required`), while bare property names navigate to child fields:
 
 | Flag | UI | Validation | Submit |
 |---|---|---|---|
@@ -18,9 +18,9 @@ A handle's `$` properties address field state (`$value`, `$visible`, `$required`
 | `readOnly: true` | Preview (wins over `disabled`) | Skipped | Included |
 | `omit: true` | Unchanged | Unchanged | Excluded |
 
-All four switches are independent and automatically flow down to child fields. For `visible`, `disabled`, and `readOnly`, setting `true` or `false` on a child overrides its parent; for `omit`, setting `omit: true` on any parent excludes all nested fields inside it from submit. Validation runs only when a field is visible, enabled, and editable (`visible && !disabled && !readOnly`).
+All four flags are independent and flow down to child fields. For `visible`, `disabled`, and `readOnly`, an explicit `true` or `false` on a child overrides its parent; for `omit`, setting `omit: true` on any parent excludes the entire subtree from submit. Validation runs only when a field is visible, enabled, and editable (`visible && !disabled && !readOnly`).
 
-**Try it.** In the reaction, set `d.email.$visible = d.contact.$value`. Turn contact off. To remove the hidden email from the JSON as well, set `d.email.$omit = !d.contact.$value`.
+The example sets `d.email.$visible = d.contact.$value`. Check **Contact required**, clear **Email**, uncheck it again, and click **Submit**: validation is skipped while hidden, yet `email` still appears in the JSON. Add `d.email.$omit = !d.contact.$value` in the editor to exclude it from the payload as well.
 
 </div>
 
@@ -33,9 +33,11 @@ All four switches are independent and automatically flow down to child fields. F
 
 ## 2.2 Combine field rules and a schema
 
-Pass a Standard Schema validator to `useForm` for whole-form checks. Built-in rules permit empty values unless the field is required. The starter schema accepts an empty email and a nullable age so clearing a number input works.
+Put per-field rules on `<Field rules>`, and pass any Standard Schema validator (such as Zod) to `useForm({ validate })` for whole-form checks—no adapter needed. With `validateTrigger: ['onBlur', 'onSubmit']`, validation runs on blur and on submit.
 
-**Try it.** Pass `validate: schema` to the form. Mark all three fields required and set a minimum name length of two characters. Blur an input and submit to see the errors.
+Built-in rules leave empty values (`''`, `null`, `undefined`) to `required` alone; `minLength`, `format`, and `min` let empty values pass. The Zod schema in the example follows the same split—`.or(z.literal(''))` on `email` and `.nullable()` on `age` (for cleared number inputs)—to avoid duplicate errors when a field is empty.
+
+Type a single character into **Name** and blur, or click **Submit** right away, to see field rules and Zod errors together; fill in valid values to submit.
 
 </div>
 
