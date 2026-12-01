@@ -44,7 +44,7 @@ export default function App() {
   });
   const F = typed(form);
   return (
-    <Card title="Derived amount" description="Amount recalculates via reaction and submits with the form" style={{ maxWidth: 480 }}>
+    <Card title="Derived amount" description="Amount recalculates via reaction and submits with the form" style={{ maxWidth: 520, marginInline: 'auto' }}>
       <Form form={form} onSubmit={(values) => setResult(JSON.stringify(values))}>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 12 }}>
           <F.Field name="price" title="Unit price" decorator={[FormItem]} component={[NumericInput, { min: 0 }]} />
@@ -68,9 +68,9 @@ export default function App() {
 Toggle the invoice checkbox to show and require the tax ID field. Setting `$omit = !need` alongside `$visible = need` keeps hidden data out of the submit payload.
 
 ```tsx preview
-import { useState, type ReactNode } from 'react';
-import { enUS, defineEffects, Form, Submit, typed, useFieldDecorator, useForm } from '@shikiform/react';
-import { Button, Card, Checkbox, FieldInput } from '@site/ui';
+import { useState } from 'react';
+import { enUS, defineEffects, Form, Submit, typed, useForm } from '@shikiform/react';
+import { Button, Card, Checkbox, FieldInput, FormItem } from '@site/ui';
 
 type Values = { invoice: boolean; taxId: string };
 
@@ -83,20 +83,6 @@ const effects = defineEffects<Values>(({ reaction }) => {
   });
 });
 
-function FieldRow({ children }: { children?: ReactNode }) {
-  const d = useFieldDecorator();
-  return (
-    <p className="sf-ui-form-item" style={{ margin: 0 }}>
-      <span className="sf-ui-form-label">
-        <label {...d.labelProps}>{d.label}: </label>
-        {d.required && <span className="sf-ui-form-required" aria-hidden="true">*</span>}
-      </span>
-      {children}
-      {d.errorProps && <small {...d.errorProps} className="sf-ui-form-error">{d.errors[0]}</small>}
-    </p>
-  );
-}
-
 export default function App() {
   const [result, setResult] = useState('');
   const form = useForm<Values>({
@@ -106,7 +92,7 @@ export default function App() {
   });
   const F = typed(form);
   return (
-    <Card title="Invoice details" description="Toggle to show and require tax ID; turning off omits it from submit" style={{ maxWidth: 440 }}>
+    <Card title="Invoice details" description="Toggle to show and require tax ID; turning off omits it from submit" style={{ maxWidth: 520, marginInline: 'auto' }}>
       <Form form={form} onSubmit={(values) => setResult(JSON.stringify(values))}>
         <F.Field name="invoice" title="Invoice required">
           {(f) => (
@@ -118,7 +104,7 @@ export default function App() {
         <F.Field
           name="taxId"
           title="Tax ID"
-          decorator={[FieldRow]}
+          decorator={[FormItem]}
           component={[FieldInput, { placeholder: 'Enter tax identification number' }]}
         />
         <div>
@@ -212,6 +198,23 @@ function StatRow({ tone = 'default' }: { tone?: 'default' | 'brand' | 'outline' 
   );
 }
 
+function QtyInput() {
+  const f = useField<number>();
+  return (
+    <Input
+      id={f.id}
+      type="number"
+      size="sm"
+      min={1}
+      disabled={f.disabled}
+      invalid={Boolean(f.errors[0])}
+      value={f.value ?? 1}
+      onChange={(e) => f.onChange(Number(e.target.value))}
+      onBlur={f.onBlur}
+    />
+  );
+}
+
 export default function App() {
   const form = useForm<Values>({
     messages: enUS,
@@ -220,7 +223,7 @@ export default function App() {
     effects: [effects],
   });
   return (
-    <Card title="SKU selector" description="Pick options in any order; out-of-stock combinations disable automatically" style={{ maxWidth: 520 }}>
+    <Card title="SKU selector" description="Pick options in any order; out-of-stock combinations disable automatically" style={{ maxWidth: 560, marginInline: 'auto' }}>
       <Form form={form}>
         <Field name="color" title="Color" decorator={FormItem} component={[FieldRadioGroup]} />
         <Field name="storage" title="Storage" decorator={FormItem} component={[FieldRadioGroup]} />
@@ -233,25 +236,7 @@ export default function App() {
             <Field name="skuId" title="SKU" readOnly component={[StatRow, { tone: 'outline' }]} />
           </div>
         </Card>
-        <Field<Values, 'qty'> name="qty" title="Quantity">
-          {(f) => (
-            <p className="sf-ui-form-item" style={{ margin: 0, maxWidth: 180 }}>
-              <label htmlFor={f.id} className="sf-ui-form-label">{f.title}: </label>
-              <Input
-                id={f.id}
-                type="number"
-                size="sm"
-                min={1}
-                disabled={f.disabled}
-                invalid={Boolean(f.errors[0])}
-                value={f.value ?? 1}
-                onChange={(e) => f.onChange(Number(e.target.value))}
-                onBlur={f.onBlur}
-              />
-              {f.errors[0] && <small role="alert" className="sf-ui-form-error">{f.errors[0]}</small>}
-            </p>
-          )}
-        </Field>
+        <Field<Values, 'qty'> name="qty" title="Quantity" decorator={[FormItem, { style: { maxWidth: 180 } }]} component={[QtyInput]} />
       </Form>
     </Card>
   );

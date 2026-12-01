@@ -1,6 +1,6 @@
 ---
 title: "Business forms"
-description: "Build a SKU price matrix, a supplier table and an expandable order editor."
+description: "Build a SKU price matrix, a merged supplier table, an expandable order editor, a policy matrix form with DTO adapter and confirmation gate, and a multi-tenant shared drawer with live inspector."
 ---
 
 ## SKU price matrix
@@ -668,7 +668,7 @@ export default function App() {
       title="Campaign policy"
       description="Visibility matrix + fromApi / toApi adapter + high-budget confirmation gate"
       extra={<Badge variant="outline">{INITIAL_DTO.policy_id}</Badge>}
-      style={{ maxWidth: 520 }}
+      style={{ maxWidth: 560, marginInline: 'auto' }}
     >
       <Form
         form={form}

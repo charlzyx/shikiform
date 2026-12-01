@@ -186,13 +186,13 @@ export default function App() {
 **场景**：表格本身设为只读，点击每行的「编辑」或顶部「添加」时打开草稿表单，确认校验通过后才写回列表，取消则保持原数据不变。
 
 ```tsx preview play=array-table-shadow
-import type { ReactNode } from 'react';
-import { Field, Form, useArrayTable, useFieldDecorator, useForm, useFormContext, useShadowForm } from '@shikiform/react';
+import { Field, Form, useArrayTable, useForm, useFormContext, useShadowForm } from '@shikiform/react';
 import {
   Badge,
   Button,
   Card,
   FieldInput,
+  FormItem,
   PlusIcon,
   Table,
   TableBody,
@@ -205,26 +205,12 @@ import {
 
 type Row = { id: string; domain: string; desc: string };
 
-function FieldRow({ children }: { children?: ReactNode }) {
-  const d = useFieldDecorator();
-  return (
-    <p className="sf-ui-form-item" style={{ margin: 0 }}>
-      <span className="sf-ui-form-label">
-        <label {...d.labelProps}>{d.label}：</label>
-        {d.required && <span className="sf-ui-form-required" aria-hidden="true">*</span>}
-      </span>
-      {children}
-      {d.errorProps && <small {...d.errorProps} className="sf-ui-form-error">{d.errors[0]}</small>}
-    </p>
-  );
-}
-
 function RowFields() {
   return (
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12 }}>
-      <Field name="id" decorator={[FieldRow]} component={[FieldInput]} />
-      <Field name="domain" decorator={[FieldRow]} component={[FieldInput]} />
-      <Field name="desc" decorator={[FieldRow]} component={[FieldInput]} />
+      <Field name="id" decorator={[FormItem]} component={[FieldInput]} />
+      <Field name="domain" decorator={[FormItem]} component={[FieldInput]} />
+      <Field name="desc" decorator={[FormItem]} component={[FieldInput]} />
     </div>
   );
 }
@@ -336,25 +322,11 @@ export default function App() {
 **场景**：对宿主表单的 `info` 对象开启一份独立草稿：打开时拷贝数据到新引擎，确认校验通过后写回宿主，放弃则直接丢弃。
 
 ```tsx preview play=shadow-form
-import { useState, type ReactNode } from 'react';
-import { Field, Form, Watch, useFieldDecorator, useForm, useShadowForm, type Draft } from '@shikiform/react';
-import { Alert, Button, Card, FieldInput, Toolbar } from '@site/ui';
+import { useState } from 'react';
+import { Field, Form, Watch, useForm, useShadowForm, type Draft } from '@shikiform/react';
+import { Alert, Button, Card, FieldInput, FormItem, Toolbar } from '@site/ui';
 
 type Info = { domain: string; desc: string };
-
-function FieldRow({ children }: { children?: ReactNode }) {
-  const d = useFieldDecorator();
-  return (
-    <p className="sf-ui-form-item" style={{ margin: 0 }}>
-      <span className="sf-ui-form-label">
-        <label {...d.labelProps}>{d.label}：</label>
-        {d.required && <span className="sf-ui-form-required" aria-hidden="true">*</span>}
-      </span>
-      {children}
-      {d.errorProps && <small {...d.errorProps} className="sf-ui-form-error">{d.errors[0]}</small>}
-    </p>
-  );
-}
 
 export default function App() {
   const form = useForm<{ info: Info }>({ initialValues: { info: { domain: 'shikiform.dev', desc: 'ping' } } });
@@ -365,7 +337,7 @@ export default function App() {
     onOk: (values) => setLog(`已保存：${JSON.stringify(values)}`),
   });
   return (
-    <Card title="独立草稿表单" description="草稿拥有独立引擎，放弃即丢弃、保存校验通过后写回宿主对象" style={{ maxWidth: 520 }}>
+    <Card title="独立草稿表单" description="草稿拥有独立引擎，放弃即丢弃、保存校验通过后写回宿主对象" style={{ maxWidth: 560, marginInline: 'auto' }}>
       <Form form={form}>
         <Alert variant="info">
           <Watch select={(d: Draft<{ info: Info }>) => d.info.$value}>
@@ -382,8 +354,8 @@ export default function App() {
             <legend style={{ padding: '0 6px', fontSize: 12, fontWeight: 600, color: 'var(--sf-ui-fg-muted)' }}>草稿表单</legend>
             <Form form={shadow.form}>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
-                <Field name="domain" title="域名" required decorator={[FieldRow]} component={[FieldInput]} />
-                <Field name="desc" title="描述" decorator={[FieldRow]} component={[FieldInput]} />
+                <Field name="domain" title="域名" required decorator={[FormItem]} component={[FieldInput]} />
+                <Field name="desc" title="描述" decorator={[FormItem]} component={[FieldInput]} />
               </div>
             </Form>
           </fieldset>
@@ -675,7 +647,7 @@ export default function App() {
           <Button variant="primary" size="sm" onClick={() => setReadOnly()}>编辑态</Button>
         </div>
       }
-      style={{ maxWidth: 520 }}
+      style={{ maxWidth: 540, marginInline: 'auto' }}
     >
       <Form form={form}>
         <ObjectField name="demo">
@@ -756,7 +728,7 @@ function SuggestInput() {
 export default function App() {
   const form = useForm<Values>({ initialValues: { product: '' } });
   return (
-    <Card title="远程商品联想" description="内置防抖与旧请求中止，点击候选项写回表单值" style={{ maxWidth: 480 }}>
+    <Card title="远程商品联想" description="内置防抖与旧请求中止，点击候选项写回表单值" style={{ maxWidth: 520, marginInline: 'auto' }}>
       <Form form={form}>
         <Field name="product" title="商品联想" decorator={[FormItem]} component={[SuggestInput]} />
         <Watch select={(d: Draft<Values>) => d.$value}>
@@ -846,7 +818,7 @@ export default function App() {
     initialValues: { area: ['110000', '11000000', '110105'] }, // 只有编码：打开时逐级加载出标签
   });
   return (
-    <Card title="省市区懒加载级联" description="初始仅有区域编码，按需逐级加载并自动回显完整路径标签" style={{ maxWidth: 540 }}>
+    <Card title="省市区懒加载级联" description="初始仅有区域编码，按需逐级加载并自动回显完整路径标签" style={{ maxWidth: 560, marginInline: 'auto' }}>
       <Form form={form}>
         <Field name="area" title="地址" component={[AreaCascader]} />
         <Watch select={(d: Draft<Values>) => d.$value}>

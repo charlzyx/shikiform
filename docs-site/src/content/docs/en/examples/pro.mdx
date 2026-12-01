@@ -182,13 +182,13 @@ export default function App() {
 Open a separate form for a new entry or an existing row, then confirm to apply it. Cancel leaves the original record intact.
 
 ```tsx preview play=array-table-shadow
-import type { ReactNode } from 'react';
-import { enUS, Field, Form, useArrayTable, useFieldDecorator, useForm, useFormContext, useShadowForm } from '@shikiform/react';
+import { enUS, Field, Form, useArrayTable, useForm, useFormContext, useShadowForm } from '@shikiform/react';
 import {
   Badge,
   Button,
   Card,
   FieldInput,
+  FormItem,
   PlusIcon,
   Table,
   TableBody,
@@ -201,26 +201,12 @@ import {
 
 type Row = { id: string; domain: string; desc: string };
 
-function FieldRow({ children }: { children?: ReactNode }) {
-  const d = useFieldDecorator();
-  return (
-    <p className="sf-ui-form-item" style={{ margin: 0 }}>
-      <span className="sf-ui-form-label">
-        <label {...d.labelProps}>{d.label}: </label>
-        {d.required && <span className="sf-ui-form-required" aria-hidden="true">*</span>}
-      </span>
-      {children}
-      {d.errorProps && <small {...d.errorProps} className="sf-ui-form-error">{d.errors[0]}</small>}
-    </p>
-  );
-}
-
 function RowFields() {
   return (
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12 }}>
-      <Field name="id" decorator={[FieldRow]} component={[FieldInput]} />
-      <Field name="domain" decorator={[FieldRow]} component={[FieldInput]} />
-      <Field name="desc" decorator={[FieldRow]} component={[FieldInput]} />
+      <Field name="id" decorator={[FormItem]} component={[FieldInput]} />
+      <Field name="domain" decorator={[FormItem]} component={[FieldInput]} />
+      <Field name="desc" decorator={[FormItem]} component={[FieldInput]} />
     </div>
   );
 }
@@ -330,25 +316,11 @@ export default function App() {
 Render a temporary form inside a modal, a drawer, a popover or inline. The draft lifecycle is independent of the container.
 
 ```tsx preview play=shadow-form
-import { useState, type ReactNode } from 'react';
-import { enUS, Field, Form, Watch, useFieldDecorator, useForm, useShadowForm, type Draft } from '@shikiform/react';
-import { Alert, Button, Card, FieldInput, Toolbar } from '@site/ui';
+import { useState } from 'react';
+import { enUS, Field, Form, Watch, useForm, useShadowForm, type Draft } from '@shikiform/react';
+import { Alert, Button, Card, FieldInput, FormItem, Toolbar } from '@site/ui';
 
 type Info = { domain: string; desc: string };
-
-function FieldRow({ children }: { children?: ReactNode }) {
-  const d = useFieldDecorator();
-  return (
-    <p className="sf-ui-form-item" style={{ margin: 0 }}>
-      <span className="sf-ui-form-label">
-        <label {...d.labelProps}>{d.label}: </label>
-        {d.required && <span className="sf-ui-form-required" aria-hidden="true">*</span>}
-      </span>
-      {children}
-      {d.errorProps && <small {...d.errorProps} className="sf-ui-form-error">{d.errors[0]}</small>}
-    </p>
-  );
-}
 
 export default function App() {
   const form = useForm<{ info: Info }>({ messages: enUS, initialValues: { info: { domain: 'shikiform.dev', desc: 'ping' } } });
@@ -359,7 +331,7 @@ export default function App() {
     onOk: (values) => setLog(`Saved: ${JSON.stringify(values)}`),
   });
   return (
-    <Card title="Shadow draft form" description="Isolated engine lifecycle — discard drops edits, save writes back on valid" style={{ maxWidth: 520 }}>
+    <Card title="Shadow draft form" description="Isolated engine lifecycle — discard drops edits, save writes back on valid" style={{ maxWidth: 560, marginInline: 'auto' }}>
       <Form form={form}>
         <Alert variant="info">
           <Watch select={(d: Draft<{ info: Info }>) => d.info.$value}>
@@ -376,8 +348,8 @@ export default function App() {
             <legend style={{ padding: '0 6px', fontSize: 12, fontWeight: 600, color: 'var(--sf-ui-fg-muted)' }}>Shadow form</legend>
             <Form form={shadow.form}>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
-                <Field name="domain" title="Domain" required decorator={[FieldRow]} component={[FieldInput]} />
-                <Field name="desc" title="Description" decorator={[FieldRow]} component={[FieldInput]} />
+                <Field name="domain" title="Domain" required decorator={[FormItem]} component={[FieldInput]} />
+                <Field name="desc" title="Description" decorator={[FormItem]} component={[FieldInput]} />
               </div>
             </Form>
           </fieldset>
@@ -664,7 +636,7 @@ export default function App() {
           <Button variant="primary" size="sm" onClick={() => setReadOnly()}>Editable</Button>
         </div>
       }
-      style={{ maxWidth: 540 }}
+      style={{ maxWidth: 540, marginInline: 'auto' }}
     >
       <Form form={form}>
         <ObjectField name="demo">
@@ -742,7 +714,7 @@ function SuggestInput() {
 export default function App() {
   const form = useForm<Values>({ messages: enUS, initialValues: { product: '' } });
   return (
-    <Card title="Remote suggestions" description="Debounced search with abortable requests and label memory" style={{ maxWidth: 480 }}>
+    <Card title="Remote suggestions" description="Debounced search with abortable requests and label memory" style={{ maxWidth: 520, marginInline: 'auto' }}>
       <Form form={form}>
         <Field name="product" title="Product suggestions" decorator={[FormItem]} component={[SuggestInput]} />
         <Watch select={(d: Draft<Values>) => d.$value}>
@@ -831,7 +803,7 @@ export default function App() {
     initialValues: { area: ['110000', '11000000', '110105'] }, // Load ancestor labels from the saved codes.
   });
   return (
-    <Card title="Lazy address cascader" description="Resolves saved codes into full ancestor labels automatically" style={{ maxWidth: 540 }}>
+    <Card title="Lazy address cascader" description="Resolves saved codes into full ancestor labels automatically" style={{ maxWidth: 560, marginInline: 'auto' }}>
       <Form form={form}>
         <Field name="area" title="Address" component={[AreaCascader]} />
         <Watch select={(d: Draft<Values>) => d.$value}>

@@ -1,6 +1,6 @@
 ---
 title: 业务场景
-description: SKU 价格表、供应商与产品合并单元格表格，以及可展开明细的订单表格。
+description: SKU 价格表、供应商与产品合并单元格、可展开订单明细、策略矩阵大表单（显隐矩阵 + DTO 双向适配 + 提交门禁），以及多租户共享单抽屉与实时属性面板。
 ---
 
 前三个示例保持业务数据的原始形状（平铺 SKU 数组、嵌套的供应商与订单树），单元格合并与行展开仅发生在展示层，各字段仍按真实路径读写和校验；后两个示例覆盖显隐矩阵、DTO 双向适配，以及多租户共享单抽屉与实时属性面板。
@@ -678,7 +678,7 @@ export default function App() {
       title="促销策略配置"
       description="显隐矩阵 + fromApi / toApi 双向适配器 + 高预算二次确认门禁"
       extra={<Badge variant="outline">{INITIAL_DTO.policy_id}</Badge>}
-      style={{ maxWidth: 520 }}
+      style={{ maxWidth: 560, marginInline: 'auto' }}
     >
       <Form
         form={form}

@@ -134,9 +134,9 @@ export default function App() {
 Open the address editor, switch the form into read-only mode, and compare an editable order with a shipped order.
 
 ```tsx preview play=nested
-import { useState, type ReactNode } from 'react';
-import { enUS, ArrayField, Field, Form, ObjectField, Watch, defineEffects, useField, useFieldDecorator, useForm, type Draft } from '@shikiform/react';
-import { Badge, Button, Card, Checkbox, Divider, FieldInput, Input, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@site/ui';
+import { useState } from 'react';
+import { enUS, ArrayField, Field, Form, ObjectField, Watch, defineEffects, useField, useForm, type Draft } from '@shikiform/react';
+import { Badge, Button, Card, Checkbox, Divider, FieldInput, FormItem, Input, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@site/ui';
 
 type Order = { id: string; title: string; qty: number; shipped: boolean };
 type Values = { editable: boolean; profile: { name: string; address: { city: string; street: string } }; orders: Order[] };
@@ -151,18 +151,6 @@ const effects = defineEffects<Values>(({ reaction, draft }) => {
     row.qty.$readOnly = row.shipped.$value ? true : undefined;
   });
 });
-
-function FieldRow({ children }: { children?: ReactNode }) {
-  const d = useFieldDecorator();
-  return (
-    <p className="sf-ui-form-item" style={{ margin: 0 }}>
-      <label {...d.labelProps} className="sf-ui-form-label">
-        <span>{d.label}: </span>
-      </label>
-      {children}
-    </p>
-  );
-}
 
 function NumberInline({ min }: { min?: number }) {
   const f = useField<number>();
@@ -223,7 +211,7 @@ export default function App() {
         <div style={{ display: 'grid', gap: 14 }}>
           <ObjectField name="profile">
             <div style={{ display: 'grid', gap: 10, maxWidth: 420 }}>
-              <Field name="name" title="Name" decorator={[FieldRow]} component={[FieldInput]} />
+              <Field name="name" title="Name" decorator={[FormItem]} component={[FieldInput]} />
               <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
                 <span className="sf-ui-form-label">Address:</span>
                 <Watch select={(d: Draft<Values>) => d.profile.address.$value}>
@@ -240,8 +228,8 @@ export default function App() {
                   </legend>
                   <ObjectField name="address">
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 10 }}>
-                      <Field name="city" title="City" decorator={[FieldRow]} component={[FieldInput]} />
-                      <Field name="street" title="Street" decorator={[FieldRow]} component={[FieldInput]} />
+                      <Field name="city" title="City" decorator={[FormItem]} component={[FieldInput]} />
+                      <Field name="street" title="Street" decorator={[FormItem]} component={[FieldInput]} />
                     </div>
                   </ObjectField>
                 </fieldset>

@@ -321,13 +321,14 @@ export default function App() {
 Open a draft for one row. Cancel discards edits. Confirm validates and writes back to the record with the same ID.
 
 ```tsx preview play=row-edit
-import { useState, type ReactNode } from 'react';
-import { enUS, Field, Form, ObjectField, Watch, useFieldDecorator, useForm, type Draft } from '@shikiform/react';
+import { useState } from 'react';
+import { enUS, Field, Form, ObjectField, Watch, useField, useForm, type Draft } from '@shikiform/react';
 import {
   Badge,
   Button,
   Card,
   FieldInput,
+  FormItem,
   Input,
   Table,
   TableBody,
@@ -341,17 +342,17 @@ import {
 type Row = { id: string; name: string; price: number };
 type Values = { rows: Row[]; editor: Row & { open: boolean } };
 
-function FieldRow({ children }: { children?: ReactNode }) {
-  const d = useFieldDecorator();
+function PriceInput() {
+  const f = useField<number>();
   return (
-    <p className="sf-ui-form-item" style={{ margin: 0 }}>
-      <span className="sf-ui-form-label">
-        <label {...d.labelProps}>{d.label}: </label>
-        {d.required && <span className="sf-ui-form-required" aria-hidden="true">*</span>}
-      </span>
-      {children}
-      {d.errorProps && <small {...d.errorProps} className="sf-ui-form-error">{d.errors[0]}</small>}
-    </p>
+    <Input
+      id={f.id}
+      type="number"
+      min={0}
+      value={f.value ?? 0}
+      onChange={(e) => f.onChange(Number(e.target.value))}
+      onBlur={f.onBlur}
+    />
   );
 }
 
@@ -414,22 +415,8 @@ export default function App() {
               <div style={{ display: 'grid', gap: 12 }}>
                 <ObjectField name="editor">
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
-                    <Field<Row, 'name'> name="name" title="Name" required decorator={[FieldRow]} component={[FieldInput]} />
-                    <Field<Row, 'price'> name="price" title="Price">
-                      {(f) => (
-                        <p className="sf-ui-form-item" style={{ margin: 0 }}>
-                          <label htmlFor={f.id} className="sf-ui-form-label">{f.title}: </label>
-                          <Input
-                            id={f.id}
-                            type="number"
-                            min={0}
-                            value={f.value ?? 0}
-                            onChange={(e) => f.onChange(Number(e.target.value))}
-                            onBlur={f.onBlur}
-                          />
-                        </p>
-                      )}
-                    </Field>
+                    <Field<Row, 'name'> name="name" title="Name" required decorator={[FormItem]} component={[FieldInput]} />
+                    <Field<Row, 'price'> name="price" title="Price" decorator={[FormItem]} component={[PriceInput]} />
                   </div>
                 </ObjectField>
                 <Toolbar>

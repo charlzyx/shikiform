@@ -24,11 +24,13 @@ async function demo(page: Page, path: string, index: number) {
   return scope
 }
 
-/** A native `<p>` field row whose label/title text starts with `${label}：`. */
+/** A form item (`FormItem` `<div>` or inline `<p>`) whose `.sf-ui-form-label` matches `label`. */
 const fieldRow = (scope: Locator, label: string) =>
-  scope.locator('p').filter({ hasText: new RegExp(`^${label}：`) })
+  scope.locator('.sf-ui-form-item').filter({
+    has: scope.page().locator('.sf-ui-form-label', { hasText: new RegExp(`^\\*?\\s*${label}：?$`) }),
+  })
 const labeledControl = (scope: Locator, label: string) =>
-  scope.getByLabel(new RegExp(`^${label}：?$`))
+  scope.getByLabel(new RegExp(`^\\*?\\s*${label}：?$`))
 const pre = (scope: Locator) => scope.locator('pre').last()
 const ok = (scope: Page | Locator) => scope.getByRole('button', { name: /^确\s*定$|^OK$/ })
 const cancel = (scope: Page | Locator) => scope.getByRole('button', { name: /^取\s*消$|^Cancel$/ })

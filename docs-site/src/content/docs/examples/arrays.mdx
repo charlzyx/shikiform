@@ -133,9 +133,9 @@ export default function App() {
 **场景**：客户资料表单包含嵌套的地址信息与订单列表。希望一键切换整张表单的编辑态/只读态，同时要求「已发货」的订单行始终不可修改数量，并且地址详情放在抽屉中编辑。
 
 ```tsx preview play=nested
-import { useState, type ReactNode } from 'react';
-import { ArrayField, Field, Form, ObjectField, Watch, defineEffects, useField, useFieldDecorator, useForm, type Draft } from '@shikiform/react';
-import { Badge, Button, Card, Checkbox, Divider, FieldInput, Input, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@site/ui';
+import { useState } from 'react';
+import { ArrayField, Field, Form, ObjectField, Watch, defineEffects, useField, useForm, type Draft } from '@shikiform/react';
+import { Badge, Button, Card, Checkbox, Divider, FieldInput, FormItem, Input, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@site/ui';
 
 type Order = { id: string; title: string; qty: number; shipped: boolean };
 type Values = { editable: boolean; profile: { name: string; address: { city: string; street: string } }; orders: Order[] };
@@ -150,18 +150,6 @@ const effects = defineEffects<Values>(({ reaction, draft }) => {
     row.qty.$readOnly = row.shipped.$value ? true : undefined;
   });
 });
-
-function FieldRow({ children }: { children?: ReactNode }) {
-  const d = useFieldDecorator();
-  return (
-    <p className="sf-ui-form-item" style={{ margin: 0 }}>
-      <label {...d.labelProps} className="sf-ui-form-label">
-        <span>{d.label}：</span>
-      </label>
-      {children}
-    </p>
-  );
-}
 
 function NumberInline({ min }: { min?: number }) {
   const f = useField<number>();
@@ -221,7 +209,7 @@ export default function App() {
         <div style={{ display: 'grid', gap: 14 }}>
           <ObjectField name="profile">
             <div style={{ display: 'grid', gap: 10, maxWidth: 420 }}>
-              <Field name="name" title="姓名" decorator={[FieldRow]} component={[FieldInput]} />
+              <Field name="name" title="姓名" decorator={[FormItem]} component={[FieldInput]} />
               <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
                 <span className="sf-ui-form-label">地址：</span>
                 <Watch select={(d: Draft<Values>) => d.profile.address.$value}>
@@ -238,8 +226,8 @@ export default function App() {
                   </legend>
                   <ObjectField name="address">
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 10 }}>
-                      <Field name="city" title="城市" decorator={[FieldRow]} component={[FieldInput]} />
-                      <Field name="street" title="街道" decorator={[FieldRow]} component={[FieldInput]} />
+                      <Field name="city" title="城市" decorator={[FormItem]} component={[FieldInput]} />
+                      <Field name="street" title="街道" decorator={[FormItem]} component={[FieldInput]} />
                     </div>
                   </ObjectField>
                 </fieldset>

@@ -43,7 +43,7 @@ export default function App() {
   });
   const F = typed(form);
   return (
-    <Card title="金额派生计算" description="修改单价或数量，金额通过 reaction 同步派生并随表单提交" style={{ maxWidth: 480 }}>
+    <Card title="金额派生计算" description="修改单价或数量，金额通过 reaction 同步派生并随表单提交" style={{ maxWidth: 520, marginInline: 'auto' }}>
       <Form form={form} onSubmit={(values) => setResult(JSON.stringify(values))}>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 12 }}>
           <F.Field name="price" title="单价" decorator={[FormItem]} component={[NumericInput, { min: 0 }]} />
@@ -71,9 +71,9 @@ export default function App() {
 `$visible = false` 只负责不渲染、不校验，值默认仍会提交。下面同时写了 `$omit = !need`，所以关掉开关后税号不进提交 JSON。
 
 ```tsx preview
-import { useState, type ReactNode } from 'react';
-import { defineEffects, Form, Submit, typed, useFieldDecorator, useForm } from '@shikiform/react';
-import { Button, Card, Checkbox, FieldInput } from '@site/ui';
+import { useState } from 'react';
+import { defineEffects, Form, Submit, typed, useForm } from '@shikiform/react';
+import { Button, Card, Checkbox, FieldInput, FormItem } from '@site/ui';
 
 type Values = { invoice: boolean; taxId: string };
 
@@ -86,20 +86,6 @@ const effects = defineEffects<Values>(({ reaction }) => {
   });
 });
 
-function FieldRow({ children }: { children?: ReactNode }) {
-  const d = useFieldDecorator();
-  return (
-    <p className="sf-ui-form-item" style={{ margin: 0 }}>
-      <span className="sf-ui-form-label">
-        <label {...d.labelProps}>{d.label}：</label>
-        {d.required && <span className="sf-ui-form-required" aria-hidden="true">*</span>}
-      </span>
-      {children}
-      {d.errorProps && <small {...d.errorProps} className="sf-ui-form-error">{d.errors[0]}</small>}
-    </p>
-  );
-}
-
 export default function App() {
   const [result, setResult] = useState('');
   const form = useForm<Values>({
@@ -108,7 +94,7 @@ export default function App() {
   });
   const F = typed(form);
   return (
-    <Card title="开票信息" description="开启后显示并必填税号；关闭后隐藏且通过 $omit 移出提交数据" style={{ maxWidth: 440 }}>
+    <Card title="开票信息" description="开启后显示并必填税号；关闭后隐藏且通过 $omit 移出提交数据" style={{ maxWidth: 520, marginInline: 'auto' }}>
       <Form form={form} onSubmit={(values) => setResult(JSON.stringify(values))}>
         <F.Field name="invoice" title="需要发票">
           {(f) => (
@@ -120,7 +106,7 @@ export default function App() {
         <F.Field
           name="taxId"
           title="税号"
-          decorator={[FieldRow]}
+          decorator={[FormItem]}
           component={[FieldInput, { placeholder: '请输入纳税人识别号' }]}
         />
         <div>
@@ -214,6 +200,23 @@ function StatRow({ tone = 'default' }: { tone?: 'default' | 'brand' | 'outline' 
   );
 }
 
+function QtyInput() {
+  const f = useField<number>();
+  return (
+    <Input
+      id={f.id}
+      type="number"
+      size="sm"
+      min={1}
+      disabled={f.disabled}
+      invalid={Boolean(f.errors[0])}
+      value={f.value ?? 1}
+      onChange={(e) => f.onChange(Number(e.target.value))}
+      onBlur={f.onBlur}
+    />
+  );
+}
+
 export default function App() {
   const form = useForm<Values>({
     initialValues: { color: '', storage: '', edition: '', qty: 1, skuId: '', price: '', stock: '' },
@@ -221,7 +224,7 @@ export default function App() {
     effects: [effects],
   });
   return (
-    <Card title="商品规格选择" description="按任意顺序点选，自动禁用缺货组合并清理互斥选项" style={{ maxWidth: 520 }}>
+    <Card title="商品规格选择" description="按任意顺序点选，自动禁用缺货组合并清理互斥选项" style={{ maxWidth: 560, marginInline: 'auto' }}>
       <Form form={form}>
         <Field name="color" title="颜色" decorator={FormItem} component={[FieldRadioGroup]} />
         <Field name="storage" title="容量" decorator={FormItem} component={[FieldRadioGroup]} />
@@ -234,25 +237,7 @@ export default function App() {
             <Field name="skuId" title="SKU" readOnly component={[StatRow, { tone: 'outline' }]} />
           </div>
         </Card>
-        <Field<Values, 'qty'> name="qty" title="数量">
-          {(f) => (
-            <p className="sf-ui-form-item" style={{ margin: 0, maxWidth: 180 }}>
-              <label htmlFor={f.id} className="sf-ui-form-label">{f.title}：</label>
-              <Input
-                id={f.id}
-                type="number"
-                size="sm"
-                min={1}
-                disabled={f.disabled}
-                invalid={Boolean(f.errors[0])}
-                value={f.value ?? 1}
-                onChange={(e) => f.onChange(Number(e.target.value))}
-                onBlur={f.onBlur}
-              />
-              {f.errors[0] && <small role="alert" className="sf-ui-form-error">{f.errors[0]}</small>}
-            </p>
-          )}
-        </Field>
+        <Field<Values, 'qty'> name="qty" title="数量" decorator={[FormItem, { style: { maxWidth: 180 } }]} component={[QtyInput]} />
       </Form>
     </Card>
   );
