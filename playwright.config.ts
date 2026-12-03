@@ -6,7 +6,10 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
   expect: { timeout: 8_000 },
-  use: { baseURL: 'http://localhost:4321' },
+  use: {
+    baseURL: 'http://localhost:4321',
+    channel: process.env.CI ? undefined : 'chrome',
+  },
   webServer: {
     // Astro otherwise backgrounds preview in agent sessions and Playwright loses its server process.
     command: 'npm run preview -- --ignore-lock --host localhost --port 4321',
