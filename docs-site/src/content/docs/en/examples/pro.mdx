@@ -392,10 +392,10 @@ type Query = { domain?: string; status?: number };
 type Values = { query: Query; list: Row[] };
 
 const STATUS = [
-  { label: 'Pending review', value: 0, color: 'default' },
-  { label: 'Running', value: 1, color: 'processing' },
+  { label: 'Pending review', value: 0, color: 'neutral' },
+  { label: 'Running', value: 1, color: 'info' },
   { label: 'Live', value: 2, color: 'success' },
-  { label: 'Error', value: 3, color: 'error' },
+  { label: 'Error', value: 3, color: 'danger' },
 ];
 const STATUS_VARIANT = { 0: 'default', 1: 'brand', 2: 'success', 3: 'danger' } as const;
 const CLASSIFY = [{ label: 'Website', value: 0 }, { label: 'Documentation', value: 1 }, { label: 'API', value: 2 }];

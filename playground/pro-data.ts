@@ -139,10 +139,10 @@ export async function domainService({ params, page, pageSize, idOrder }: { param
 }
 
 export const STATUS_ENUM = [
-  { label: localize("待审核", "Pending review"), value: 0, color: 'default' },
-  { label: localize("运行中", "Running"), value: 1, color: 'processing' },
+  { label: localize("待审核", "Pending review"), value: 0, color: 'neutral' },
+  { label: localize("运行中", "Running"), value: 1, color: 'info' },
   { label: localize("已上线", "Live"), value: 2, color: 'success' },
-  { label: localize("异常", "Error"), value: 3, color: 'error' },
+  { label: localize("异常", "Error"), value: 3, color: 'danger' },
   { label: localize("告警", "Warning"), value: 4, color: 'warning' },
 ]
 

@@ -39,6 +39,8 @@ export interface BadgeProps extends HTMLAttributes<HTMLSpanElement> {
 
 const BADGE_TONE_MAP: Record<string, string> = {
   blue: 'var(--sf-ui-tone-blue)',
+  indigo: 'var(--sf-ui-tone-blue)',
+  info: 'var(--sf-ui-tone-blue)',
   geekblue: 'var(--sf-ui-tone-blue)',
   processing: 'var(--sf-ui-tone-blue)',
   green: 'var(--sf-ui-tone-green)',
@@ -50,12 +52,16 @@ const BADGE_TONE_MAP: Record<string, string> = {
   orange: 'var(--sf-ui-tone-orange)',
   volcano: 'var(--sf-ui-tone-orange)',
   red: 'var(--sf-ui-tone-red)',
+  danger: 'var(--sf-ui-tone-red)',
   error: 'var(--sf-ui-tone-red)',
   cyan: 'var(--sf-ui-tone-cyan)',
+  teal: 'var(--sf-ui-tone-cyan)',
   purple: 'var(--sf-ui-tone-purple)',
+  pink: 'var(--sf-ui-tone-magenta)',
   magenta: 'var(--sf-ui-tone-magenta)',
   gray: 'var(--sf-ui-tone-gray)',
   grey: 'var(--sf-ui-tone-gray)',
+  neutral: 'var(--sf-ui-tone-gray)',
   default: 'var(--sf-ui-tone-gray)',
   '#d9d9d9': 'var(--sf-ui-tone-gray)',
 }

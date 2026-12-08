@@ -86,7 +86,7 @@ Resolve one value or an array to display items. Numeric and string representatio
 ## ENUM_COLORS
 
 ```ts
-const ENUM_COLORS: { success: 'green'; processing: 'blue'; error: 'red'; warning: 'gold'; default: '#d9d9d9'; … }
+const ENUM_COLORS: { success: 'green'; info: 'blue'; warning: 'yellow'; danger: 'red'; neutral: 'gray'; … }
 ```
 
-Semantic names resolve to palette colors. Other strings, including custom CSS colors, pass through.
+Neutral semantic names (`success`, `info`, `warning`, `danger`, `neutral`) and standard hue names resolve to palette colors. Other strings, including custom CSS colors, pass through.

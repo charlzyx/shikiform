@@ -1,25 +1,26 @@
 import type { EnumOption } from './enum-source'
 
-/** Named colors an enum option may use (`color: 'success'`), as in Pro.formily `ProEnum`. Other strings pass through. */
+/** Named semantic and hue colors an enum option may use (`color: 'success'`). Other strings pass through unchanged. */
 export const ENUM_COLORS = {
   success: 'green',
-  processing: 'blue',
-  error: 'red',
-  warning: 'gold',
-  default: '#d9d9d9',
-  magenta: 'magenta',
-  green: 'green',
-  cyan: 'cyan',
-  purple: 'purple',
-  red: 'red',
-  orange: 'orange',
-  lime: 'lime',
+  info: 'blue',
+  warning: 'yellow',
+  danger: 'red',
+  neutral: 'gray',
   blue: 'blue',
-  volcano: 'volcano',
-  gold: 'gold',
+  green: 'green',
+  yellow: 'yellow',
+  orange: 'orange',
+  red: 'red',
+  purple: 'purple',
+  cyan: 'cyan',
+  teal: 'teal',
+  pink: 'pink',
+  indigo: 'indigo',
+  gray: 'gray',
 } as const
 
-const PALETTE = ['blue', 'green', 'gold', 'purple', 'cyan', 'magenta', 'volcano', 'lime', 'orange', 'red']
+const PALETTE = ['blue', 'green', 'yellow', 'purple', 'cyan', 'pink', 'orange', 'teal', 'indigo', 'red']
 
 /** One resolved enum item for display. */
 export interface EnumDisplayItem {
@@ -44,8 +45,8 @@ function sameValue(a: unknown, b: unknown): boolean {
 
 /**
  * Resolve a field value (one value or an array; `{ label, value }` items too) against its enum for display: label
- * plus color. Values match loosely (`1` matches `'1'`). A value with no option keeps its own text. Pure;
- * `PreviewText.Select` in `@shikiform/antd` renders the result as text, tags, or badges.
+ * plus color. Values match loosely (`1` matches `'1'`). A value with no option keeps its own text. Pure; any
+ * read-only preview component can render the result as text, tags, or badges.
  */
 export function enumItems(value: unknown, options: readonly EnumOption[] | undefined, config: EnumItemsOptions = {}): EnumDisplayItem[] {
   if (value == null || value === '') return []

@@ -97,7 +97,7 @@ enumItems(value: unknown, options?: EnumOption[], config?: { colorful?: boolean 
 ## ENUM_COLORS
 
 ```ts
-const ENUM_COLORS: { success: 'green'; processing: 'blue'; error: 'red'; warning: 'gold'; default: '#d9d9d9'; … }
+const ENUM_COLORS: { success: 'green'; info: 'blue'; warning: 'yellow'; danger: 'red'; neutral: 'gray'; … }
 ```
 
-枚举选项 `color` 可以写的语义色名（`success`、`processing`、`error`、`warning`、`default`）和常见预设色名；其他字符串（如 `#1677ff`）原样使用。`enumItems` 会按这张表把名字换成对应颜色值。
+枚举选项 `color` 可以写的语义色名（`success`、`info`、`warning`、`danger`、`neutral`）和常见标准色相名（`blue`、`green`、`yellow`、`orange`、`red`、`purple`、`cyan`、`teal`、`pink`、`indigo`、`gray`）；其他字符串（如 `#1677ff`）原样使用。`enumItems` 会按这张表把名字换成对应颜色值。

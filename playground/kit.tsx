@@ -318,11 +318,16 @@ export function FormItem({ children, label, description, layout, compact, style 
 // ---------------------------------------------------------------------------
 
 const COLOR_HEX: Record<string, string> = {
-  default: '#9ca3af',
-  processing: '#1677ff',
+  neutral: '#9ca3af',
+  gray: '#9ca3af',
+  info: '#1677ff',
+  blue: '#1677ff',
   success: '#52c41a',
-  error: '#ff4d4f',
+  green: '#52c41a',
+  danger: '#ff4d4f',
+  red: '#ff4d4f',
   warning: '#faad14',
+  yellow: '#faad14',
 }
 
 const PALETTE = Object.values(ENUM_COLORS)

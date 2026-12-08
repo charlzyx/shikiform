@@ -401,10 +401,10 @@ type Query = { domain?: string; status?: number };
 type Values = { query: Query; list: Row[] };
 
 const STATUS = [
-  { label: '待审核', value: 0, color: 'default' },
-  { label: '运行中', value: 1, color: 'processing' },
+  { label: '待审核', value: 0, color: 'neutral' },
+  { label: '运行中', value: 1, color: 'info' },
   { label: '已上线', value: 2, color: 'success' },
-  { label: '异常', value: 3, color: 'error' },
+  { label: '异常', value: 3, color: 'danger' },
 ];
 const STATUS_VARIANT = { 0: 'default', 1: 'brand', 2: 'success', 3: 'danger' } as const;
 const CLASSIFY = [{ label: '官网', value: 0 }, { label: '文档', value: 1 }, { label: '接口', value: 2 }];
