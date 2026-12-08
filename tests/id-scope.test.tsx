@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
-import { ArrayField, createForm, Field, Form, useForm } from '@shikiform/react'
+import { ArrayField, createForm, Field, Form, TreeField, UI, useArrayField, useField, useForm, useTreeField } from '@shikiform/react'
+import { FieldGroup, useFieldGroup, useFieldGroupErrors, useUiNodeOrNull } from '@shikiform/react/internal'
 import { useShadowForm } from '@shikiform/react'
 import { FormItem, Input } from './fixtures/native-kit'
 
@@ -82,6 +83,67 @@ describe('form id prefix', () => {
     expect(host!.id).toBe('host-name')
     expect(draft!.id.endsWith('-name')).toBe(true)
     expect(draft!.id).not.toBe(host!.id)
+  })
+
+  it('a nested <Form> resets FieldGroup, Array, Tree, Field, and UI node contexts', () => {
+    const outer = createForm({ initialValues: { items: [{ name: 'a' }], menu: [{ id: '1', name: 'm' }] } })
+    const inner = createForm({ initialValues: { secret: '' } })
+    let groupPaths: string[] = []
+    let innerArrayErr = false
+    let innerTreeErr = false
+    let innerFieldErr = false
+    let innerUiNode: unknown = 'unset'
+
+    function NestedProbe() {
+      try { useArrayField() } catch { innerArrayErr = true }
+      try { useTreeField() } catch { innerTreeErr = true }
+      try { useField() } catch { innerFieldErr = true }
+      innerUiNode = useUiNodeOrNull()
+      return <Field name="secret" component={[Input]} />
+    }
+
+    function HostContent() {
+      const group = useFieldGroup()
+      useFieldGroupErrors(group)
+      groupPaths = group.paths()
+      return (
+        <FieldGroup value={group}>
+          <ArrayField name="items">
+            {() => (
+              <Field name="name">
+                {() => (
+                  <UI name="box" decorator={({ children }) => (
+                    <Form form={inner}>
+                      <NestedProbe />
+                      {children}
+                    </Form>
+                  )}>
+                    <span />
+                  </UI>
+                )}
+              </Field>
+            )}
+          </ArrayField>
+          <TreeField name="menu" rowKey="id">
+            {() => <span />}
+          </TreeField>
+        </FieldGroup>
+      )
+    }
+
+    render(
+      <Form form={outer}>
+        <HostContent />
+      </Form>,
+    )
+
+    expect(innerArrayErr).toBe(true)
+    expect(innerTreeErr).toBe(true)
+    expect(innerFieldErr).toBe(true)
+    expect(innerUiNode).toBeNull()
+    expect(groupPaths).not.toContain('secret')
+    expect(groupPaths).toContain('items')
+    expect(groupPaths).toContain('items.0.name')
   })
 })
 

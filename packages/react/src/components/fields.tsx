@@ -9,6 +9,8 @@ import { pathOf, type Pos } from '@shikiform/core/internal'
 import { ArrayContext, FormContext, RowWrapContext, ScopeContext, TreeContext, useRequiredForm, useScope } from '../context'
 import { useArrayField } from '../hooks/use-array'
 import { FieldContext } from '../field-context'
+import { FieldGroupContext } from '../field-group'
+import { UiNodeContext } from './ui'
 import { useField, useNamedField, type ControlValueGuard, type FieldBinding, type FieldSlot, type RegisteredComponentSlot, type RegisteredDecoratorSlot } from '../hooks/use-field'
 import { useTreeField } from '../hooks/use-tree'
 import { useWatch } from '../hooks/use-watch'
@@ -133,11 +135,21 @@ export function Form<T, TSubmit = T>({ form, children, onSubmit, onInvalid, onSu
   return (
     <FormContext.Provider value={engineOf(form)}>
       <IdPrefixProvider prefix={prefix}>
-        {/* A nested form (a shadow form in a row's modal) starts at its own root, not at the row's scope. */}
+        {/* A nested form (a shadow form in a row's modal) starts at its own root, isolated from the host form's scopes and groups. */}
         <ScopeContext.Provider value={ROOT_SCOPE}>
-          <form {...rest} id={id} ref={ref} onSubmit={(event) => handleFormSubmit(form, event, { onSubmit, onInvalid, onSubmitError })}>
-            {kit ? <FieldKit {...kit}>{children}</FieldKit> : children}
-          </form>
+          <FieldGroupContext.Provider value={null}>
+            <ArrayContext.Provider value={null}>
+              <TreeContext.Provider value={null}>
+                <FieldContext.Provider value={null}>
+                  <UiNodeContext.Provider value={null}>
+                    <form {...rest} id={id} ref={ref} onSubmit={(event) => handleFormSubmit(form, event, { onSubmit, onInvalid, onSubmitError })}>
+                      {kit ? <FieldKit {...kit}>{children}</FieldKit> : children}
+                    </form>
+                  </UiNodeContext.Provider>
+                </FieldContext.Provider>
+              </TreeContext.Provider>
+            </ArrayContext.Provider>
+          </FieldGroupContext.Provider>
         </ScopeContext.Provider>
       </IdPrefixProvider>
     </FormContext.Provider>
