@@ -174,6 +174,13 @@ export function useArrayTableOver<TRow = any>(
   }, [])
   const [expandedKeys, setExpandedKeys] = useState<string[]>([])
   const [removing, setRemoving] = useState<string[]>([])
+  const mountedRef = useRef(true)
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
 
   const pageKeys = pageRows.map((row) => row.key)
   const pageSignature = `${page}:${pageSize}`
@@ -221,8 +228,9 @@ export function useArrayTableOver<TRow = any>(
         } catch {
           return false
         } finally {
-          setRemoving((prev) => prev.filter((item) => item !== key))
+          if (mountedRef.current) setRemoving((prev) => prev.filter((item) => item !== key))
         }
+        if (!mountedRef.current) return false
       }
       // The row may have moved while onRemove ran: remove it by key, not by the stale index.
       const now = form.structureKeys(path, optionsRef.current.rowKey).find((row) => row.key === key)

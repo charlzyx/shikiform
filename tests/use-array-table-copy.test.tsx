@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act, cleanup, renderHook } from '@testing-library/react'
 import type { ReactNode } from 'react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createForm, Form } from '@shikiform/react'
 import { useArrayTable, type UseArrayTableOptions } from '@shikiform/react'
 
@@ -63,5 +63,36 @@ describe('useArrayTable copy / add row ids (issue #42)', () => {
     act(() => result.current.add({ sku: 'b' } as Row))
     act(() => result.current.add({ id: 3, sku: 'c' }))
     expect(form.values.rows).toEqual([{ id: 1, sku: 'a' }, { id: 50, sku: 'b' }, { id: 3, sku: 'c' }])
+  })
+
+  it('guards async onRemove after unmount so state updates and form mutations are skipped', async () => {
+    let resolveRemove!: () => void
+    const onSelectionChange = vi.fn()
+    const form = createForm<{ rows: Row[] }>({ initialValues: { rows: [{ id: 1, sku: 'a' }, { id: 2, sku: 'b' }] } })
+    const wrapper = ({ children }: { children: ReactNode }) => <Form form={form}>{children}</Form>
+    const { result, unmount } = renderHook(
+      () =>
+        useArrayTable<Row>('rows', {
+          rowKey: 'id',
+          onSelectionChange,
+          onRemove: () => new Promise<void>((resolve) => { resolveRemove = resolve }),
+        }),
+      { wrapper },
+    )
+    act(() => result.current.setSelectedKeys(['1']))
+    onSelectionChange.mockClear()
+
+    let pending!: Promise<boolean>
+    act(() => { pending = result.current.remove(0) })
+    unmount()
+
+    let removed = true
+    await act(async () => {
+      resolveRemove()
+      removed = await pending
+    })
+    expect(removed).toBe(false)
+    expect(onSelectionChange).not.toHaveBeenCalled()
+    expect(form.values.rows).toHaveLength(2)
   })
 })

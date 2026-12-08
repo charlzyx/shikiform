@@ -462,4 +462,48 @@ describe('<TreeField>', () => {
     expect(mountsA).toBe(2)
     expect(rendersA).toBe(rendersBeforeMove)
   })
+
+  it('typed(form).TreeField and typed(form).ArrayField preserve memoization with a stable children callback', () => {
+    let treeLeafRenders = 0
+    let arrayRowRenders = 0
+    let triggerParent!: () => void
+
+    function TreeLeaf() {
+      treeLeafRenders++
+      return <span>leaf</span>
+    }
+
+    function ArrayLeaf() {
+      arrayRowRenders++
+      return <span>row</span>
+    }
+
+    const form = createForm<{ menu: Array<{ id: string; name: string }>; rows: Array<{ id: string; name: string }> }>({
+      initialValues: {
+        menu: [{ id: '1', name: 'a' }, { id: '2', name: 'b' }],
+        rows: [{ id: '1', name: 'x' }, { id: '2', name: 'y' }],
+      },
+    })
+    const F = typed(form)
+
+    function App() {
+      const [, setTick] = useState(0)
+      triggerParent = () => setTick((t) => t + 1)
+      const renderNode = useCallback((node: { children: ReactNode }) => <div><TreeLeaf />{node.children}</div>, [])
+      const renderRow = useCallback(() => <div><ArrayLeaf /></div>, [])
+      return (
+        <Form form={form}>
+          <F.TreeField name="menu" rowKey="id">{renderNode}</F.TreeField>
+          <F.ArrayField name="rows" rowKey="id">{renderRow}</F.ArrayField>
+        </Form>
+      )
+    }
+
+    render(<App />)
+    expect(treeLeafRenders).toBe(2)
+    expect(arrayRowRenders).toBe(2)
+    act(() => triggerParent())
+    expect(treeLeafRenders).toBe(2)
+    expect(arrayRowRenders).toBe(2)
+  })
 })

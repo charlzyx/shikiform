@@ -1,4 +1,5 @@
 import React, { type ComponentType, type ReactNode } from 'react'
+import { useCallback, useMemo } from '../compat/react-compat'
 import { createForm, type DefaultSubmit, type FieldsInput, type FormInstance, type FormOptions, type ResolveSubmit } from '@shikiform/core/internal'
 import type { ArrayItemOf, ArrayPath, Draft, FieldPath, PathValue } from '@shikiform/core/internal'
 import { useForm, type UseFormOptions } from '../hooks/use-form'
@@ -107,14 +108,16 @@ export function typed(form?: FormInstance<any, any>): TypedForm<any> {
 const boundCache = new WeakMap<object, TypedForm<any>>()
 
 function TypedArrayFieldImpl({ children, ...props }: { name: string; rowKey?: string; component?: ArrayContainerSlot; virtualScroll?: { height: number; rowHeight?: number; overscan?: number }; children?: (row: any) => ReactNode }) {
-  return <ArrayField {...props}>{children ? (row) => children({ ...row, ...scope }) : undefined}</ArrayField>
+  const render = useMemo(() => (children ? (row: any) => children({ ...row, ...scope }) : undefined), [children])
+  return <ArrayField {...props}>{render}</ArrayField>
 }
 const TypedArrayField = Object.assign(TypedArrayFieldImpl, { Row: RowScope })
 function TypedObjectField({ children, ...props }: { name: string; visible?: boolean; disabled?: boolean; readOnly?: boolean; omit?: boolean; children?: ReactNode | ((scope: any) => ReactNode) }) {
   return <ObjectField {...props}>{typeof children === 'function' ? children(scope) : children}</ObjectField>
 }
 function TypedTreeField({ children, ...props }: { name: string; childrenKey?: string; rowKey?: string; children: (node: any) => ReactNode }) {
-  return <TreeField {...props}>{(node) => children({ ...node, ...scope })}</TreeField>
+  const render = useCallback((node: any) => children({ ...node, ...scope }), [children])
+  return <TreeField {...props}>{render}</TreeField>
 }
 
 const scope = { Field, ObjectField: TypedObjectField, ArrayField: TypedArrayField, TreeField: TypedTreeField }
