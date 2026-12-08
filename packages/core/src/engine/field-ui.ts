@@ -2,6 +2,7 @@ import { DELETE, isPatchable, setIn, unwrapDraft } from '../draft/patch'
 import { unwrapReadonly } from '../draft/readonly'
 import { ShikiUsageError, showStateKey } from '../errors'
 import { arrayIndex, deleteArrayIndex, writeArrayIndex } from '../shared/dense-array'
+import { hasOwn } from '../shared/has-own'
 import type { Scheduler } from '../effects/scheduler'
 import { OBJECT_UI_KEYS, UI_KEYS, type FieldModel, type UiEffect, type UiKey } from '../state/field-model'
 import type { Notifier } from '../state/notifier'
@@ -121,7 +122,11 @@ export class FieldUi {
         }
         return
       }
-      patch = () => ({ value: { ...value }, replace: true })
+      const copy: Record<string, unknown> = {}
+      for (const prop of Object.keys(value)) {
+        if (!isUnsafeKey(prop)) copy[prop] = value[prop]
+      }
+      patch = () => ({ value: copy, replace: true })
     } else {
       patch = () => ({ value })
     }
@@ -205,10 +210,15 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return isPatchable(value) && !Array.isArray(value)
 }
 
+function isUnsafeKey(key: string): boolean {
+  return key === '__proto__' || key === 'constructor' || key === 'prototype'
+}
+
 /** The patch tree with `value` written at `keys`. `{}` opens an intermediate; a write inside an `Assign` edits it. */
 function patchAt(tree: PatchTree | undefined, keys: readonly string[], value: unknown): PatchTree {
   const [key, ...rest] = keys as [string, ...string[]]
-  const node = tree?.[key]
+  if (isUnsafeKey(key)) return tree ?? {}
+  const node = tree && hasOwn(tree, key) ? tree[key] : undefined
   let next: PatchTree | Assign
   if (!rest.length) {
     next = isPlainObject(value) && !Object.keys(value).length && !(node instanceof Assign) ? (node ?? {}) : new Assign(value)
@@ -224,19 +234,16 @@ function patchAt(tree: PatchTree | undefined, keys: readonly string[], value: un
 function applyPatch(base: unknown, tree: PatchTree): unknown {
   const out: any = Array.isArray(base) ? base.slice() : isPlainObject(base) ? { ...base } : {}
   for (const [key, node] of Object.entries(tree)) {
+    if (isUnsafeKey(key)) continue
     if (node instanceof Assign) {
       if (node.value === DELETE) deletePatched(out, key)
       else assignPatched(out, key, node.value)
     } else if (Array.isArray(out)) {
       const index = arrayIndex(key)
-      if (index === undefined) {
-        const record = out as unknown as Record<string, unknown>
-        record[key] = applyPatch(record[key], node)
-      } else {
-        writeArrayIndex(out, index, applyPatch(out[index], node))
-      }
+      if (index === undefined) continue
+      writeArrayIndex(out, index, applyPatch(out[index], node))
     } else {
-      out[key] = applyPatch(out[key], node)
+      out[key] = applyPatch(hasOwn(out, key) ? out[key] : undefined, node)
     }
   }
   return out
@@ -244,30 +251,37 @@ function applyPatch(base: unknown, tree: PatchTree): unknown {
 
 /** `delete` on an array index leaves a hole (`length` unchanged). An object key is removed. */
 function deletePatched(out: any, key: string): void {
+  if (isUnsafeKey(key)) return
   const index = Array.isArray(out) ? arrayIndex(key) : undefined
   if (index !== undefined) {
     deleteArrayIndex(out, index)
     return
   }
-  delete out[key]
+  if (!Array.isArray(out)) delete out[key]
 }
 
 function assignPatched(out: any, key: string, value: unknown): void {
+  if (isUnsafeKey(key)) return
   if (!Array.isArray(out)) {
     out[key] = value
     return
   }
   const index = arrayIndex(key)
-  if (index === undefined) (out as unknown as Record<string, unknown>)[key] = value
-  else writeArrayIndex(out, index, value)
+  if (index !== undefined) writeArrayIndex(out, index, value)
 }
 
 /** `upper` over `lower`: plain objects merge recursively; anything else is taken whole from `upper` when present. */
 export function deepMerge(lower: unknown, upper: unknown): unknown {
   if (upper === undefined) return lower
   if (!isPlainObject(lower) || !isPlainObject(upper)) return upper
-  const out: Record<string, unknown> = { ...lower }
-  for (const key of Object.keys(upper)) out[key] = key in lower ? deepMerge(lower[key], upper[key]) : upper[key]
+  const out: Record<string, unknown> = {}
+  for (const key of Object.keys(lower)) {
+    if (!isUnsafeKey(key)) out[key] = lower[key]
+  }
+  for (const key of Object.keys(upper)) {
+    if (isUnsafeKey(key)) continue
+    out[key] = hasOwn(out, key) ? deepMerge(out[key], upper[key]) : upper[key]
+  }
   return out
 }
 

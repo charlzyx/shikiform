@@ -1,4 +1,5 @@
 import { asOptions, toEnumBinding, type EnumBinding, type EnumOption } from '../enum/enum-source'
+import { hasOwn } from '../shared/has-own'
 import { normalizePath, parentPath } from '../shared/path'
 import { FLAG_NAMES, type FlagName } from '../state/flags'
 import { normalizeUiSpec, type FieldModel } from '../state/field-model'
@@ -397,20 +398,24 @@ export class Declarations {
   /** Active exact declarations, dormant declarations, and item templates merged over `options.fields`. */
   entries(): Record<string, FieldSpec> {
     const out: Record<string, FieldSpec> = {}
+    const isUnsafe = (key: string) => key === '__proto__' || key === 'constructor' || key === 'prototype'
+    const merge = (path: string, spec: FieldSpec) => {
+      if (isUnsafe(path)) return
+      out[path] = hasOwn(out, path) ? { ...out[path], ...spec } : { ...spec }
+    }
     for (const [rawPath, spec] of Object.entries(this.initialFields ?? {})) {
-      const path = normalizePath(rawPath)
-      if (spec) out[path] = { ...out[path], ...spec }
+      if (spec) merge(normalizePath(rawPath), spec)
     }
     for (const [path, spec] of this.dormantDeclarations) {
-      if (Object.keys(spec).length > 0 || path in out) out[path] = { ...out[path], ...spec }
+      if (Object.keys(spec).length > 0 || hasOwn(out, path)) merge(path, spec)
     }
     for (const [path, model] of this.store.fields) {
-      if (model.declaration && (Object.keys(model.declaration).length > 0 || path in out)) {
-        out[path] = { ...out[path], ...model.declaration }
+      if (model.declaration && (Object.keys(model.declaration).length > 0 || hasOwn(out, path))) {
+        merge(path, model.declaration)
       }
     }
     for (const { pattern, spec } of this.itemTemplates) {
-      out[pattern] = { ...out[pattern], ...spec }
+      merge(pattern, spec)
     }
     return out
   }

@@ -24,6 +24,7 @@
 export type DraftWriteKind = 'set' | 'mutate' | 'delete'
 
 import { arrayIndex, hasArrayIndex, writeArrayIndex } from '../shared/dense-array'
+import { hasOwn } from '../shared/has-own'
 import { isDraftActive, type DraftScope } from './host'
 import { peelReadonly } from './readonly'
 
@@ -42,8 +43,9 @@ export const DELETE = Symbol('shikiform.delete')
 
 /** Plain object or array: the only values wrapped for nested writes. */
 export function isPatchable(value: unknown): value is Record<string, unknown> | unknown[] {
-  if (Array.isArray(value)) return true
   if (!value || typeof value !== 'object') return false
+  if (value === Object.prototype || value === Array.prototype) return false
+  if (Array.isArray(value)) return true
   if ('$$typeof' in (value as object)) return false
   const proto = Object.getPrototypeOf(value)
   return proto === Object.prototype || proto === null
@@ -56,38 +58,27 @@ export function setIn(root: unknown, keys: readonly string[], value: unknown): u
   if (root == null || typeof root !== 'object') {
     throw new TypeError(`Cannot set properties of ${root === undefined ? 'undefined' : String(root)} (setting '${key}')`)
   }
+  if (Array.isArray(root) && arrayIndex(key) === undefined) return root
   const node = root as Record<string, unknown>
-  const prev = node[key]
+  const prev = hasOwn(node, key) ? node[key] : undefined
   const next = rest.length ? setIn(prev, rest, value) : value
   if (next === DELETE) {
     if (Array.isArray(root)) {
-      const index = arrayIndex(key)
-      if (index !== undefined) {
-        // Native `delete arr[i]`. `splice` would shift the tail and shrink `length`.
-        if (!hasArrayIndex(root, index)) return root
-        const copy = root.slice()
-        delete copy[index]
-        return copy
-      }
-    }
-    if (!(key in node)) return root
-    if (Array.isArray(root)) {
+      const index = arrayIndex(key)!
+      // Native `delete arr[i]`. `splice` would shift the tail and shrink `length`.
+      if (!hasArrayIndex(root, index)) return root
       const copy = root.slice()
-      delete (copy as unknown as Record<string, unknown>)[key]
+      delete copy[index]
       return copy
     }
+    if (!hasOwn(node, key)) return root
     const { [key]: _drop, ...others } = node
     return others
   }
-  if (Object.is(prev, next) && key in node) return root
+  if (Object.is(prev, next) && hasOwn(node, key)) return root
   if (Array.isArray(root)) {
     const copy = root.slice()
-    const index = arrayIndex(key)
-    if (index === undefined) {
-      ;(copy as unknown as Record<string, unknown>)[key] = next
-      return copy
-    }
-    writeArrayIndex(copy, index, next)
+    writeArrayIndex(copy, arrayIndex(key)!, next)
     return copy
   }
   return { ...node, [key]: next }
@@ -155,6 +146,7 @@ export function createPatchDraft(
         if (Array.isArray(node) && prop === Symbol.iterator) return Array.prototype[Symbol.iterator]
         return node?.[prop]
       }
+      if (typeof prop === 'string' && prop === '__proto__' && (!node || !hasOwn(node, prop))) return undefined
       const value = node?.[prop]
       if (Array.isArray(node) && typeof prop === 'string' && typeof value === 'function') {
         if (ARRAY_MUTATORS.has(prop)) {

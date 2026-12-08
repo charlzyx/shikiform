@@ -145,14 +145,11 @@ export function setAt<T>(root: T, path: string, value: unknown): T {
     const last = index === parts.length - 1
     const nextIsIndex = !last && arrayIndex(parts[index + 1] ?? '') !== undefined
     if (Array.isArray(node)) {
-      const copy = node.slice()
       const at = arrayIndex(key)
-      const current = at === undefined ? (node as unknown as Record<string, unknown>)[key] : copy[at]
+      if (at === undefined) return node
+      const copy = node.slice()
+      const current = copy[at]
       const next = last ? value : write(current ?? (nextIsIndex ? [] : {}), index + 1)
-      if (at === undefined) {
-        ;(copy as unknown as Record<string, unknown>)[key] = next
-        return copy
-      }
       // `copy[at] = next` when `at > length` is a hole. Fill the gap with `undefined`.
       writeArrayIndex(copy, at, next)
       return copy
@@ -175,13 +172,14 @@ export function deleteAt<T>(root: T, path: string, keepArrayIndex = false): T {
     if (!Object.prototype.hasOwnProperty.call(node, key)) return node
     if (index === parts.length - 1) {
       if (Array.isArray(node)) {
-        const copy = node.slice()
         const at = arrayIndex(key)
+        if (at === undefined) return node
+        const copy = node.slice()
         // Submit omit compacts an index: the tail shifts. The language `delete` operator
         // leaves a hole (`setIn` + `DELETE`); assigning `undefined` would keep an empty slot.
         // A picked descendant can require its original index. Leave a hole in that projection.
-        if (at !== undefined && !keepArrayIndex) removeArrayIndex(copy, at)
-        else delete (copy as unknown as Record<string, unknown>)[key]
+        if (!keepArrayIndex) removeArrayIndex(copy, at)
+        else delete copy[at]
         return copy
       }
       const obj = { ...(node as Record<string, unknown>) }
@@ -189,12 +187,9 @@ export function deleteAt<T>(root: T, path: string, keepArrayIndex = false): T {
       return obj
     }
     if (Array.isArray(node)) {
-      const copy = node.slice()
       const at = arrayIndex(key)
-      if (at === undefined) {
-        ;(copy as unknown as Record<string, unknown>)[key] = write((node as unknown as Record<string, unknown>)[key], index + 1)
-        return copy
-      }
+      if (at === undefined) return node
+      const copy = node.slice()
       copy[at] = write(copy[at], index + 1)
       return copy
     }
