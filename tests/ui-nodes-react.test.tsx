@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { StrictMode } from 'react'
 import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
-import { connect, defineEffects, Field, Form, mapProps, typed, UI, useField, useForm, type FieldBinding, type UiName } from '@shikiform/react'
+import { connect, defineEffects, Field, Form, mapProps, ObjectField, typed, UI, useField, useForm, type FieldBinding, type UiName } from '@shikiform/react'
 import { fieldErrorsOf } from './field-errors'
 import { FormItem, Input, InputNumber } from './fixtures/native-kit'
 import type { FormInstance } from '@shikiform/react'
@@ -210,5 +210,53 @@ describe('<UI> — a UI with no data', () => {
     expectTypeOf<UiName>().toEqualTypeOf<string>()
     const F = typed<{ a: string }>()
     void F
+  })
+
+  it('re-renders when form-wide or scope $readOnly / $disabled / $visible changes, not on unrelated value edits', () => {
+    let form!: FormInstance<{ name: string; group: { a: string } }>
+    let rootRenders = 0
+    let groupRenders = 0
+    function App() {
+      form = useForm({ initialValues: { name: 'a', group: { a: 'b' } } })
+      return (
+        <Form form={form}>
+          <Field name="name" component={[Input]} />
+          <UI name="rootTip">
+            {(ui) => {
+              rootRenders++
+              return <div data-testid="root-tip">{String(ui.readOnly)}-{String(ui.disabled)}</div>
+            }}
+          </UI>
+          <ObjectField name="group">
+            <UI name="groupTip">
+              {(ui) => {
+                groupRenders++
+                return <div data-testid="group-tip">{String(ui.readOnly)}-{String(ui.disabled)}</div>
+              }}
+            </UI>
+          </ObjectField>
+        </Form>
+      )
+    }
+    const view = render(<App />)
+    expect(view.getByTestId('root-tip').textContent).toBe('false-false')
+    expect(view.getByTestId('group-tip').textContent).toBe('false-false')
+
+    const beforeValueEdit = { root: rootRenders, group: groupRenders }
+    act(() => form.setValue('name', 'changed'))
+    expect(rootRenders).toBe(beforeValueEdit.root)
+    expect(groupRenders).toBe(beforeValueEdit.group)
+
+    act(() => form.setReadOnly(true))
+    expect(view.getByTestId('root-tip').textContent).toBe('true-false')
+    expect(view.getByTestId('group-tip').textContent).toBe('true-false')
+
+    act(() => form.setDisabled(true))
+    expect(view.getByTestId('root-tip').textContent).toBe('true-true')
+    expect(view.getByTestId('group-tip').textContent).toBe('true-true')
+
+    act(() => form.batch((d) => { d.group.$visible = false }))
+    expect(view.queryByTestId('group-tip')).toBeNull()
+    expect(view.getByTestId('root-tip')).not.toBeNull()
   })
 })

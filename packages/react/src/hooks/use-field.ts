@@ -285,21 +285,54 @@ export function useNamedField(name: string, options?: UseFieldOptions, primaryFi
 
 const NO_UI = () => () => {}
 const ZERO = () => 0
+const UI_INHERITED_FLAGS = ['visible', 'disabled', 'readOnly'] as const
+
+function scopeFlagDeps(path: string): string[] {
+  const deps: string[] = [':visible', ':disabled', ':readOnly']
+  if (!path) return deps
+  let acc = ''
+  for (const part of path.split('.')) {
+    acc = acc ? `${acc}.${part}` : part
+    for (const flag of UI_INHERITED_FLAGS) deps.push(`${acc}:${flag}`)
+  }
+  return deps
+}
 
 /**
  * Internal: a mounted named UI (`<Field ui>` / `<UI>`): subscribes to its own state, claims (path, name) while
  * mounted, and tells the form React has mounted (so `$ui` writes to names that never mount warn once).
+ * A standalone `<UI>` (`kind === 'node'`) also subscribes to inherited `visible` / `disabled` / `readOnly`
+ * deps along its scope chain so form-wide or enclosing `<ObjectField>` flag changes re-render it without
+ * waking on unrelated value edits.
  */
 export function useUiNode(form: FormEngine<any, any>, path: string, ui: string | undefined, kind: 'field' | 'node', primaryField = false): void {
   const id = ui ? uiId(path, ui) : ''
+  const flagDeps = useMemo(() => (ui && kind === 'node' ? scopeFlagDeps(path) : undefined), [ui, kind, path])
   const subscribeUi = useCallback(
-    (onStoreChange: () => void) => (ui ? form.subscribePath(id, onStoreChange, 'ui') : NO_UI()),
-    [form, id, ui],
+    (onStoreChange: () => void) => {
+      if (!ui) return NO_UI()
+      const stops = [form.subscribePath(id, onStoreChange, 'ui')]
+      if (flagDeps) {
+        for (const dep of flagDeps) stops.push(form.subscribeDep(dep, onStoreChange))
+      }
+      return () => {
+        for (const stop of stops) stop()
+      }
+    },
+    [form, id, ui, flagDeps],
   )
+  const readVersion = () => {
+    if (!ui) return 0
+    let version = form.getPathVersion(id, 'ui')
+    if (flagDeps) {
+      for (const dep of flagDeps) version += form.getDepVersion(dep)
+    }
+    return version
+  }
   const version = useSyncExternalStore(
     subscribeUi,
-    ui ? () => form.getPathVersion(id, 'ui') : ZERO,
-    ui ? () => form.getPathVersion(id, 'ui') : ZERO,
+    ui ? readVersion : ZERO,
+    ui ? readVersion : ZERO,
   )
   void version
   useEffect(() => {
