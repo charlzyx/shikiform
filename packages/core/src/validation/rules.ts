@@ -138,7 +138,7 @@ export function fieldSchemaIssues(fieldPath: string, issues: readonly SchemaIssu
 
 export { schemaIssuePath }
 
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const EMAIL = /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/
 const URL = /^[a-z][a-z0-9+.-]*:\/\//i
 
 export function isEmpty(value: unknown): boolean {

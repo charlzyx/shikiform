@@ -84,8 +84,20 @@ describe('runRules', () => {
     const run = (value: string, rules: Rule[]) => runRules(value, rules, { ...CTX, value }, false).messages
     expect(run('nope', [{ format: 'email' }])).toEqual(['邮箱格式不对'])
     expect(run('a@b.co', [{ format: 'email' }])).toEqual([])
+    expect(run('user+tag@sub.example.co.uk', [{ format: 'email' }])).toEqual([])
+    expect(run('a@.b', [{ format: 'email' }])).toEqual(['邮箱格式不对'])
+    expect(run('a@b.', [{ format: 'email' }])).toEqual(['邮箱格式不对'])
+    expect(run('a@b..c', [{ format: 'email' }])).toEqual(['邮箱格式不对'])
     expect(run('not a url', [{ format: 'url' }])).toEqual(['URL 格式不对'])
     expect(run('https://x.dev', [{ format: 'url' }])).toEqual([])
+  })
+
+  it('format: email finishes in linear time on adversarial dot sequences', () => {
+    const run = (value: string) => runRules(value, [{ format: 'email' }], { ...CTX, value }, false).messages
+    const start = performance.now()
+    expect(run('a@' + '.'.repeat(60_000) + ' ')).toEqual(['邮箱格式不对'])
+    expect(run('a@' + 'a.'.repeat(30_000) + ' ')).toEqual(['邮箱格式不对'])
+    expect(performance.now() - start).toBeLessThan(100)
   })
 
   it('isTrue requires exactly true', () => {
