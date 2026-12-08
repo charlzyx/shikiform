@@ -14,7 +14,7 @@ import { UiNodeContext } from './ui'
 import { useField, useNamedField, type ControlValueGuard, type FieldBinding, type FieldSlot, type RegisteredComponentSlot, type RegisteredDecoratorSlot } from '../hooks/use-field'
 import { useTreeField } from '../hooks/use-tree'
 import { useWatch } from '../hooks/use-watch'
-import { applyJsxField } from '../hooks/field-lifecycle'
+import { applyJsxField, leasePath, type JsxFieldLease } from '../hooks/field-lifecycle'
 import { resolveName } from '../hooks/resolve-name'
 import { ShikiUsageError } from '@shikiform/core/internal'
 import { emptySlot } from '@shikiform/core/internal'
@@ -329,12 +329,19 @@ export function ObjectField<TScope = any>({
   const form = useRequiredForm(`<ObjectField name="${String(name)}">`)
   const scope = useScope()
   const path = resolveName(form, scope, String(name))
-  const release = useRef<(() => void) | undefined>(undefined)
-  useCommitEffect(() => () => release.current?.(), [
-    form, path, visible !== undefined, disabled !== undefined, readOnly !== undefined, omit !== undefined,
+  const leased = useRef<JsxFieldLease | undefined>(undefined)
+  useCommitEffect(() => () => {
+    leased.current?.()
+    leased.current = undefined
+  }, [
+    form, visible !== undefined, disabled !== undefined, readOnly !== undefined, omit !== undefined,
   ])
   useCommitEffect(() => {
-    release.current = applyJsxField(form, path, { visible, disabled, readOnly, omit })
+    if (leased.current && (leased.current.form !== form || leasePath('', leased.current.lease) !== path)) {
+      leased.current()
+      leased.current = undefined
+    }
+    leased.current = applyJsxField(form, path, { visible, disabled, readOnly, omit })
   })
   const next = useMemo(() => ({ path, index: -1 }), [path])
   return <ScopeContext.Provider value={next}>{children}</ScopeContext.Provider>

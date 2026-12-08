@@ -483,10 +483,9 @@ export class StateWriter {
   /** Drop the `<Field enum>` layer (unmount, or the prop removed) and fall back to `fields` / the item template. */
   releaseJsxEnum(path: string, lease?: unknown): void {
     const { store, notifier, scheduler, declarations } = this.deps
-    const field = store.get(path)
-    if (!field || field.jsxEnum === undefined) return
-    // The leased model moved with its row (its component re-applies at the new path) or was replaced.
-    if (lease !== undefined && lease !== field) return
+    const field = lease !== undefined ? (lease as FieldModel) : store.get(path)
+    if (!field || store.get(field.path) !== field || field.jsxEnum === undefined) return
+    path = field.path
     field.jsxEnum = undefined
     if (field.enumFromEffect) return
     const wasLoading = field.enumLoading

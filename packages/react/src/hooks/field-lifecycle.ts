@@ -23,14 +23,29 @@ export function claimPrimaryField(form: FormEngine, path: string): () => void {
   }
 }
 
+export type JsxFieldLease = (() => void) & {
+  form: FormEngine<any>
+  lease: unknown
+}
+
+/** Live path of a leased FieldModel (tracks moves across array / tree reindexing). */
+export function leasePath(fallback: string, lease: unknown): string {
+  return lease && typeof lease === 'object' && typeof (lease as { path?: unknown }).path === 'string'
+    ? (lease as { path: string }).path
+    : fallback
+}
+
 /** React's JSX validation lease. Pure binding consumers must not release another component's rules. */
 export function applyJsxField(
   form: FormEngine<any>,
   path: string,
   spec: Pick<FieldSpec, 'rules' | 'required' | 'visible' | 'disabled' | 'readOnly' | 'omit'>,
-): (() => void) | undefined {
+): JsxFieldLease | undefined {
   const validation = spec.rules !== undefined || spec.required !== undefined
   if (!validation && !FLAG_KEYS.some((key) => spec[key] !== undefined)) return
   const lease = form.mountJsxField(path, spec)
-  return validation ? () => form.releaseJsxField(path, lease) : () => form.releaseJsxFlags(path, lease)
+  const release = validation
+    ? () => form.releaseJsxField(leasePath(path, lease), lease)
+    : () => form.releaseJsxFlags(leasePath(path, lease), lease)
+  return Object.assign(release, { form, lease })
 }

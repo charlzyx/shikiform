@@ -9,7 +9,7 @@ import { ShikiUsageError } from '@shikiform/core/internal'
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from '../compat/react-compat'
 import { useRequiredForm, useScope } from '../context'
 import { useFieldGroupRegistration } from '../field-group'
-import { applyJsxField, claimPrimaryField } from './field-lifecycle'
+import { applyJsxField, claimPrimaryField, leasePath, type JsxFieldLease } from './field-lifecycle'
 import { useIdPrefix, withDomId } from '../id-prefix'
 import { useFieldKit, withResolvedSlots, type FieldComponents, type FieldDecorators } from '../field-kit'
 import { resolveName } from './resolve-name'
@@ -250,15 +250,24 @@ export function useNamedField(name: string, options?: UseFieldOptions, primaryFi
         omit: options.omit,
       }
     : undefined
-  const release = useRef<(() => void) | undefined>(undefined)
-  // Releasing only when ownership changes keeps inline rules from running unmount validation on every render.
-  useCommitEffect(() => () => release.current?.(), [
-    form, path, spec?.rules !== undefined, spec?.required !== undefined, spec?.omit !== undefined,
+  const leased = useRef<JsxFieldLease | undefined>(undefined)
+  // Release on unmount, form change, or when a JSX prop is removed. Row moves carry the same FieldModel
+  // to the new path, so omitting `path` here avoids wiping errors / inflight checks on move; a genuine
+  // path switch to a different model is released in the commit effect below.
+  useCommitEffect(() => () => {
+    leased.current?.()
+    leased.current = undefined
+  }, [
+    form, spec?.rules !== undefined, spec?.required !== undefined, spec?.omit !== undefined,
     spec?.visible !== undefined, spec?.disabled !== undefined, spec?.readOnly !== undefined,
   ])
   useCommitEffect(() => {
     form.registerField(path, {})
-    release.current = spec && applyJsxField(form, path, spec)
+    if (leased.current && (leased.current.form !== form || leasePath('', leased.current.lease) !== path)) {
+      leased.current()
+      leased.current = undefined
+    }
+    leased.current = spec && applyJsxField(form, path, spec)
   })
   useJsxEnum(form, path, ui ? undefined : options?.enum)
   useFieldGroupRegistration(path)
@@ -358,13 +367,24 @@ function warnInstanceOptions(path: string, ui: string, options: UseFieldOptions)
 const useCommitEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect
 
 function useJsxEnum(form: FormEngine<any, any>, path: string, uiOptions: unknown): void {
-  const lease = useRef<unknown>(undefined)
+  const leased = useRef<{ form: FormEngine<any, any>; lease: unknown } | undefined>(undefined)
   const has = uiOptions !== undefined
   useCommitEffect(() => {
-    if (has) return () => form.releaseJsxEnum(path, lease.current)
-  }, [form, path, has])
+    if (!has) return
+    return () => {
+      if (!leased.current) return
+      const { form: prevForm, lease } = leased.current
+      leased.current = undefined
+      prevForm.releaseJsxEnum(leasePath(path, lease), lease)
+    }
+  }, [form, has])
   useCommitEffect(() => {
-    if (has) lease.current = form.applyJsxEnum(path, uiOptions)
+    if (leased.current && (leased.current.form !== form || leasePath('', leased.current.lease) !== path)) {
+      const { form: prevForm, lease } = leased.current
+      leased.current = undefined
+      prevForm.releaseJsxEnum(leasePath('', lease), lease)
+    }
+    if (has) leased.current = { form, lease: form.applyJsxEnum(path, uiOptions) }
   })
 }
 

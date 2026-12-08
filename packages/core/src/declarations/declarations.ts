@@ -177,14 +177,9 @@ export class Declarations {
    * one queued managed pass runs them once; a throw or rejection lands as a message (#7).
    */
   releaseJsxField(path: string, lease?: unknown): void {
-    const field = this.store.get(path)
-    if (!field) return
-    // A move carried the leased model to another path; `path` now holds another row's field, which is not ours to
-    // release. (A leased model that no longer exists, e.g. replaced by a reset, still releases `path`.)
-    if (lease !== undefined && lease !== field) {
-      const leased = lease as FieldModel
-      if (this.store.get(leased.path) === leased) return
-    }
+    const field = lease !== undefined ? (lease as FieldModel) : this.store.get(path)
+    if (!field || this.store.get(field.path) !== field) return
+    path = field.path
     const restoreRules = field.jsxRules !== undefined
     const restoreRequired = field.jsxRequired !== undefined
     field.jsxActive = false
@@ -223,8 +218,8 @@ export class Declarations {
 
   /** Drop the JSX flag layer (`<Field visible readOnly …>` unmounted) and let the declaration show through. */
   releaseJsxFlags(path: string, lease?: unknown): void {
-    const field = this.store.get(path)
-    if (field && (lease === undefined || field === lease)) this.clearJsxFlags(field)
+    const field = lease !== undefined ? (lease as FieldModel) : this.store.get(path)
+    if (field && this.store.get(field.path) === field) this.clearJsxFlags(field)
   }
 
   private clearJsxFlags(field: FieldModel): void {
