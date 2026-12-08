@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   check:
-    name: check (tsc / api / vitest)
+    name: check (tsc / api / vitest dev+prod)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -31,10 +31,225 @@ jobs:
       - run: npm run check
       - run: npm run check:api
       - run: npm test
+      - name: Vitest (NODE_ENV=production)
+        run: npm test
+        env:
+          NODE_ENV: production
       # 免构建预检；lint 的 internal-link 规则要 astro build 写出的 .nimbus/routes.json，放在 e2e 的构建之后。
       - name: Nimbus docs check
         working-directory: docs-site
         run: npx nimbus-docs check
+
+  pack:
+    name: pack (build:lib / publint / attw)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+      - run: npm ci
+      - run: npm run build:lib
+      - name: Pack tarballs
+        run: |
+          mkdir -p artifacts
+          npm pack --ignore-scripts --pack-destination artifacts packages/core
+          npm pack --ignore-scripts --pack-destination artifacts packages/react
+      - name: Run publint
+        run: |
+          npx --yes publint artifacts/shikiform-core-*.tgz
+          npx --yes publint artifacts/shikiform-react-*.tgz
+      - name: Run @arethetypeswrong/cli
+        run: |
+          npx --yes @arethetypeswrong/cli artifacts/shikiform-core-*.tgz
+          npx --yes @arethetypeswrong/cli artifacts/shikiform-react-*.tgz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packed-tarballs
+          path: artifacts/*.tgz
+          retention-days: 1
+
+  node-compat:
+    name: node compat (Node ${{ matrix.node-version }})
+    needs: pack
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: ['18', '20', '22']
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: packed-tarballs
+          path: /tmp/tarballs
+      - name: Verify @shikiform/core ESM & CJS on Node ${{ matrix.node-version }}
+        run: |
+          mkdir -p /tmp/node-compat/node_modules/@shikiform/core
+          tar -xzf /tmp/tarballs/shikiform-core-*.tgz -C /tmp/node-compat/node_modules/@shikiform/core --strip-components=1
+          printf '{"name":"node-compat","private":true,"type":"module"}\n' > /tmp/node-compat/package.json
+          cat <<'EOF' > /tmp/node-compat/smoke.mjs
+          import assert from 'node:assert/strict'
+          import { createRequire } from 'node:module'
+          import { createForm, defineEffects, EnumSource, pathOf, snapshot, toRaw } from '@shikiform/core'
+
+          const effects = defineEffects(({ reaction }) => {
+            reaction((d) => { d.total.$value = (d.price.$value ?? 0) * (d.qty.$value ?? 0) })
+          })
+          const form = createForm({
+            initialValues: { price: 3, qty: 4, total: 0, meta: { tag: 'a' } },
+            fields: { price: { required: true } },
+            effects: [effects],
+          })
+          assert.equal(form.getValue('total'), 12)
+          assert.deepEqual(snapshot(form.values).meta, { tag: 'a' })
+          assert.equal(toRaw(form.getValue('meta')).tag, 'a')
+          assert.equal(pathOf('menus', [0, 1]), 'menus.0.children.1')
+          const src = EnumSource.from(async (_p, { signal }) => {
+            signal.throwIfAborted()
+            return [{ label: 'One', value: 1 }]
+          })
+          const opts = await src.load(undefined, new AbortController().signal)
+          assert.equal(opts[0].value, 1)
+          const submitted = await form.submit()
+          assert.equal(submitted.total, 12)
+
+          const require = createRequire(import.meta.url)
+          const coreCjs = require('@shikiform/core')
+          const cjsForm = coreCjs.createForm({ initialValues: { ok: true } })
+          assert.equal(cjsForm.getValue('ok'), true)
+          console.log('Node compat smoke passed on', process.version, 'NODE_ENV=' + (process.env.NODE_ENV ?? 'development'))
+          EOF
+          node /tmp/node-compat/smoke.mjs
+          NODE_ENV=production node /tmp/node-compat/smoke.mjs
+
+  react-compat:
+    name: react compat (React ${{ matrix.react-version }})
+    needs: pack
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        react-version: ['16.8.6', '17.0.2', '18.3.1', '19.3.1']
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+      - uses: actions/download-artifact@v4
+        with:
+          name: packed-tarballs
+          path: /tmp/tarballs
+      - name: Install React ${{ matrix.react-version }} + packed tarballs
+        run: |
+          mkdir -p /tmp/react-compat
+          cd /tmp/react-compat
+          printf '{"name":"react-compat","private":true,"type":"module"}\n' > package.json
+          npm install --no-audit --no-fund --legacy-peer-deps \
+            react@${{ matrix.react-version }} \
+            react-dom@${{ matrix.react-version }} \
+            jsdom@25
+          mkdir -p node_modules/@shikiform/core node_modules/@shikiform/react
+          tar -xzf /tmp/tarballs/shikiform-core-*.tgz -C node_modules/@shikiform/core --strip-components=1
+          tar -xzf /tmp/tarballs/shikiform-react-*.tgz -C node_modules/@shikiform/react --strip-components=1
+      - name: Run React ${{ matrix.react-version }} SSR & DOM smoke test
+        run: |
+          cat <<'EOF' > /tmp/react-compat/smoke.mjs
+          import assert from 'node:assert/strict'
+          import { createRequire } from 'node:module'
+          import React from 'react'
+          import ReactDOMServer from 'react-dom/server'
+          import { JSDOM } from 'jsdom'
+          import { ArrayField, Field, Form, Submit, useArrayField, useField, useForm, useWatch } from '@shikiform/react'
+
+          const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>')
+          globalThis.window = dom.window
+          globalThis.document = dom.window.document
+          globalThis.HTMLElement = dom.window.HTMLElement
+          globalThis.HTMLFormElement = dom.window.HTMLFormElement
+          Object.defineProperty(globalThis, 'navigator', { value: dom.window.navigator, configurable: true })
+          globalThis.IS_REACT_ACT_ENVIRONMENT = true
+
+          let capturedForm
+          function TextInput() {
+            const f = useField()
+            return React.createElement('input', {
+              id: f.id,
+              'data-field': f.name,
+              value: f.value ?? '',
+              onChange: (e) => f.onChange(e.target.value),
+            })
+          }
+          function RowAdder() {
+            const arr = useArrayField()
+            return React.createElement('button', { type: 'button', id: 'add-row', onClick: () => arr.push({ title: 'item' }) }, 'Add')
+          }
+          function Echo() {
+            const name = useWatch((d) => d.name.$value)
+            return React.createElement('span', { id: 'echo' }, name)
+          }
+          function App() {
+            const form = useForm({ initialValues: { name: 'Ada', rows: [{ title: 'first' }] } })
+            capturedForm = form
+            return React.createElement(
+              Form,
+              { form, id: 'compat-form' },
+              React.createElement(Field, { name: 'name', component: [TextInput] }),
+              React.createElement(Echo),
+              React.createElement(
+                ArrayField,
+                { name: 'rows', component: ({ children }) => React.createElement('div', null, children, React.createElement(RowAdder)) },
+                () => React.createElement(Field, { name: 'title', component: [TextInput] }),
+              ),
+              React.createElement(Submit, null, 'Save'),
+            )
+          }
+
+          // 1. SSR check (ESM)
+          const html = ReactDOMServer.renderToStaticMarkup(React.createElement(App))
+          assert.match(html, /compat-form-name/)
+          assert.match(html, /Ada/)
+
+          // 2. Client mount, external update (useSyncExternalStore shim), and unmount
+          const major = Number(React.version.split('.')[0])
+          const container = document.getElementById('root')
+          const require = createRequire(import.meta.url)
+          if (major >= 18) {
+            const { createRoot } = await import('react-dom/client')
+            const { act } = major >= 19 ? React : await import('react-dom/test-utils')
+            const root = createRoot(container)
+            await act(async () => { root.render(React.createElement(App)) })
+            assert.equal(container.querySelector('#echo').textContent, 'Ada')
+            await act(async () => { capturedForm.setValue('name', 'Grace') })
+            assert.equal(container.querySelector('#echo').textContent, 'Grace')
+            await act(async () => { root.unmount() })
+          } else {
+            const ReactDOM = require('react-dom')
+            const { act } = require('react-dom/test-utils')
+            act(() => { ReactDOM.render(React.createElement(App), container) })
+            assert.equal(container.querySelector('#echo').textContent, 'Ada')
+            act(() => { capturedForm.setValue('name', 'Grace') })
+            assert.equal(container.querySelector('#echo').textContent, 'Grace')
+            act(() => { ReactDOM.unmountComponentAtNode(container) })
+          }
+
+          // 3. CJS smoke check
+          const reactCjs = require('@shikiform/react')
+          const cjsForm = reactCjs.createForm({ initialValues: { a: 'cjs-ok' } })
+          const cjsHtml = ReactDOMServer.renderToStaticMarkup(
+            React.createElement(reactCjs.Form, { form: cjsForm, id: 'cjs-form' },
+              React.createElement(reactCjs.Field, { name: 'a' }, (f) => f.value),
+            ),
+          )
+          assert.match(cjsHtml, /cjs-ok/)
+          console.log('React compat smoke passed on React', React.version)
+          EOF
+          node /tmp/react-compat/smoke.mjs
 
   e2e:
     name: e2e (playwright)
