@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { useRef, useState, type ReactNode } from 'react'
+import { useCallback, useRef, useState, type ReactNode } from 'react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { engineOf } from '@shikiform/core/internal'
 import { createForm, Field, Form, TreeField, typed, useField, useTreeField, type TreeNodeRender } from '@shikiform/react'
@@ -401,5 +401,65 @@ describe('<TreeField>', () => {
     act(() => form.setErrors({ menu: '根', 'menu.0': '节点', 'menu.0.name': '名称' }))
     expect(screen.getByTestId('root').textContent).toBe('menu|menu|根|')
     expect(screen.getByTestId('node').textContent).toBe('menu.0|menu|节点')
+  })
+
+  it('preserves id-less node React keys across cell edits and sibling moves without remounting', () => {
+    type IdlessNode = { title: string; children?: IdlessNode[] }
+    const form = createForm<{ menu: IdlessNode[] }>({
+      initialValues: {
+        menu: [
+          { title: 'A', children: [{ title: 'A1' }] },
+          { title: 'B' },
+          { title: 'C' },
+        ],
+      },
+    })
+    let treeHandle!: ReturnType<typeof useTreeField>
+    let mountsA = 0
+    let rendersA = 0
+
+    function NodeItem() {
+      const { record, pos } = useTreeField<IdlessNode>()
+      const [localState] = useState(() => {
+        if (record.title.startsWith('A')) mountsA++
+        return 'kept'
+      })
+      if (record.title.startsWith('A')) rendersA++
+      return <div data-pos={pos.join('.')}>{record.title}:{localState}</div>
+    }
+
+    function TreeHolder() {
+      treeHandle = useTreeField('menu')
+      return null
+    }
+
+    function App() {
+      const renderNode = useCallback(
+        (node: { children: ReactNode }) => (
+          <div>
+            <NodeItem />
+            {node.children}
+          </div>
+        ),
+        [],
+      )
+      return (
+        <Form form={form}>
+          <TreeHolder />
+          <TreeField name="menu">{renderNode}</TreeField>
+        </Form>
+      )
+    }
+
+    render(<App />)
+    expect(mountsA).toBe(2)
+
+    act(() => form.setValue('menu.0.children.0.title', 'A1-edited'))
+    const rendersBeforeMove = rendersA
+
+    act(() => { treeHandle.move([2], [1]) })
+
+    expect(mountsA).toBe(2)
+    expect(rendersA).toBe(rendersBeforeMove)
   })
 })

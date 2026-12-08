@@ -3,7 +3,7 @@ import type { ComponentProps, ComponentType, FormEvent, FormHTMLAttributes, Reac
 import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef } from '../compat/react-compat'
 import { isFieldErrors, SubmitSupersededError } from '@shikiform/core'
 import { engineOf } from '@shikiform/core/internal'
-import type { ArrayPath, Draft, FieldEnum, FieldError, FieldPath, FormInstance, PathValue, UiName } from '@shikiform/core/internal'
+import type { ArrayPath, Draft, FieldEnum, FieldError, FieldPath, FormEngine, FormInstance, PathValue, UiName } from '@shikiform/core/internal'
 import type { FieldRecord, RulesInput } from '@shikiform/core/internal'
 import { pathOf, type Pos } from '@shikiform/core/internal'
 import { ArrayContext, FormContext, RowWrapContext, ScopeContext, TreeContext, useRequiredForm, useScope } from '../context'
@@ -525,18 +525,15 @@ export function TreeField<TScope = any>({
 }): React.ReactElement {
   const form = useRequiredForm(`<TreeField name="${String(name)}">`)
   const tree = useTreeField(String(name), { childrenKey, rowKey })
-  const identMap = useRef(new WeakMap<object, string>())
-  const identSeq = useRef(0)
   const cfg = form.treeConfig(tree.treePath)
   const resolvedChildrenKey = childrenKey ?? cfg.childrenKey
   const resolvedRowKey = rowKey ?? cfg.rowKey
   const ctx: TreeFrameCtx = {
+    form,
     treePath: tree.treePath,
     childrenKey: resolvedChildrenKey,
     rowKey: resolvedRowKey,
     render: children,
-    identMap,
-    identSeq,
   }
   return (
     <TreeScope path={tree.treePath} childrenKey={childrenKey} rowKey={rowKey}>
@@ -561,6 +558,7 @@ const TreeNodeFrame = memo(function TreeNodeFrame(props: TreeFrameProps) {
     </RowScope>
   )
 }, (prev, next) =>
+  prev.form === next.form &&
   prev.itemKey === next.itemKey &&
   prev.posKey === next.posKey &&
   prev.path === next.path &&
@@ -572,12 +570,11 @@ const TreeNodeFrame = memo(function TreeNodeFrame(props: TreeFrameProps) {
 )
 
 interface TreeFrameCtx {
+  form: FormEngine<any, any>
   treePath: string
   childrenKey: string
   rowKey: string
   render: (node: TreeNodeRender) => ReactNode
-  identMap: { current: WeakMap<object, string> }
-  identSeq: { current: number }
 }
 
 interface TreeFrameProps extends TreeFrameCtx {
@@ -597,18 +594,17 @@ function frameList(nodes: unknown[], parentPos: readonly number[], ctx: TreeFram
   return nodes.map((nodeObj, index) => {
     const pos: Pos = [...parentPos, index]
     const posKey = pos.join('.')
-    const itemKey = treeNodeKey(nodeObj, ctx.rowKey, posKey, ctx.identMap, ctx.identSeq)
+    const itemKey = treeNodeKey(ctx.form, nodeObj, ctx.rowKey, posKey)
     const childNodes = treeChildList(nodeObj, ctx.childrenKey)
     const childSig = treeChildSig(childNodes, pos, ctx)
     return (
       <TreeNodeFrame
         key={itemKey}
+        form={ctx.form}
         treePath={ctx.treePath}
         childrenKey={ctx.childrenKey}
         rowKey={ctx.rowKey}
         render={ctx.render}
-        identMap={ctx.identMap}
-        identSeq={ctx.identSeq}
         path={pathOf(ctx.treePath, pos, ctx.childrenKey)}
         pos={pos}
         posKey={posKey}
@@ -629,23 +625,15 @@ function treeChildList(node: unknown, childrenKey: string): unknown[] {
 }
 
 function treeNodeKey(
+  form: FormEngine<any, any>,
   node: unknown,
   rowKey: string,
   posKey: string,
-  identMap: { current: WeakMap<object, string> },
-  identSeq: { current: number },
 ): string {
-  if (node && typeof node === 'object' && (node as Record<string, unknown>)[rowKey] != null) {
-    return String((node as Record<string, unknown>)[rowKey])
-  }
   if (node && typeof node === 'object') {
-    let id = identMap.current.get(node)
-    if (!id) {
-      identSeq.current += 1
-      id = `node-${identSeq.current}`
-      identMap.current.set(node, id)
-    }
-    return id
+    const explicit = (node as Record<string, unknown>)[rowKey]
+    if (explicit != null) return String(explicit)
+    return form.rowIdentity(node)
   }
   return posKey
 }
@@ -655,7 +643,7 @@ function treeChildSig(nodes: unknown[], parentPos: readonly number[], ctx: TreeF
   let sig = ''
   for (let index = 0; index < nodes.length; index++) {
     const posKey = `${parentPos.length ? parentPos.join('.') + '.' : ''}${index}`
-    const key = treeNodeKey(nodes[index], ctx.rowKey, posKey, ctx.identMap, ctx.identSeq)
+    const key = treeNodeKey(ctx.form, nodes[index], ctx.rowKey, posKey)
     sig += `${key}@${posKey}(${treeChildSig(treeChildList(nodes[index], ctx.childrenKey), [...parentPos, index], ctx)})`
   }
   return sig
