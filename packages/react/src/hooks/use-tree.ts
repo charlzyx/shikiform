@@ -79,7 +79,7 @@ export function useTreeField(name?: string, opts?: TreeOptions): TreeHandle<unkn
   const ctx = useContext(TreeContext)
   const scope = useScope()
   if (name == null && !scope.pos) {
-    if (process.env.NODE_ENV !== 'production') {
+    if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') {
       throw new ShikiUsageError('useTreeField() must render inside a tree node (<TreeField>).')
     }
     throw new Error('useTreeField() must render inside a tree node (<TreeField>)')

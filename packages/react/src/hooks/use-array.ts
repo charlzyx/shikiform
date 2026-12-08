@@ -68,7 +68,7 @@ export function useArrayField(name?: string, opts?: { rowKey?: string }): ArrayH
   const ctx = useContext(ArrayContext)
   const scope = useScope()
   if (name == null && !ctx) {
-    if (process.env.NODE_ENV !== 'production') {
+    if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') {
       throw new ShikiUsageError('useArrayField() must render inside <ArrayField> (a row or its container component: ArrayItems / ArrayCards / ArrayTable).')
     }
     throw new Error('useArrayField() must render inside <ArrayField>')
@@ -77,7 +77,7 @@ export function useArrayField(name?: string, opts?: { rowKey?: string }): ArrayH
   let path: string | undefined
   if (name != null) {
     path = resolveName(form, scope, name)
-    if (process.env.NODE_ENV !== 'production') assertArrayValue(path, form.getValue(path))
+    if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') assertArrayValue(path, form.getValue(path))
   } else {
     path = ctx?.path
   }

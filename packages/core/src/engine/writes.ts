@@ -103,16 +103,18 @@ export class StateWriter {
 
   /** A `$` write on the registration `draft`, outside reaction / watch / batch. */
   private rejectInstallWrite(path: string, key: string): void {
-    const scheduler = this.deps.scheduler
-    if (process.env.NODE_ENV === 'production' || scheduler.installDepth === 0 || scheduler.current()) return
-    const shown = `${showDraftPath(path)}.${key}`
-    throw new ShikiUsageError(
-      `${shown} = … runs while defineEffects is registering, outside reaction / watch / batch. ` +
-        `That write would apply immediately, before later effects are installed. ` +
-        `Use draft to name a path (reaction.each(draft.items, …) / watch.each(draft.rows, …)). ` +
-        `Write $ state inside reaction((d) => …) or watch. ` +
-        `Reading ${showDraftPath(path)}.$value here returns the current value and, in development, a read-only view; it is not a dependency.`,
-    )
+    if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') {
+      const scheduler = this.deps.scheduler
+      if (scheduler.installDepth === 0 || scheduler.current()) return
+      const shown = `${showDraftPath(path)}.${key}`
+      throw new ShikiUsageError(
+        `${shown} = … runs while defineEffects is registering, outside reaction / watch / batch. ` +
+          `That write would apply immediately, before later effects are installed. ` +
+          `Use draft to name a path (reaction.each(draft.items, …) / watch.each(draft.rows, …)). ` +
+          `Write $ state inside reaction((d) => …) or watch. ` +
+          `Reading ${showDraftPath(path)}.$value here returns the current value and, in development, a read-only view; it is not a dependency.`,
+      )
+    }
   }
 
   /** A draft array mutator uses the same working tree and row ops as an array handle. */
@@ -213,7 +215,7 @@ export class StateWriter {
     let parent: unknown = scheduler.writes.values(store.values)
     for (const part of pathSegments(path)) {
       if (Array.isArray(parent) && arrayIndex(part) === undefined) {
-        if (process.env.NODE_ENV !== 'production') {
+        if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') {
           throw new ShikiUsageError(`Cannot write ${JSON.stringify(path)}: an array index must be a non-negative integer.`)
         }
         return undefined
@@ -232,7 +234,7 @@ export class StateWriter {
     const changed: FieldModel[] = []
     for (const [rawPath, rawValue] of entries) {
       const path = normalizePath(rawPath)
-      const value = process.env.NODE_ENV !== 'production' ? unwrapReadonly(rawValue) : rawValue
+      const value = (typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production' ? unwrapReadonly(rawValue) : rawValue
       if (scheduler.writes.recording) {
         this.writeValue(path, value, false, true)
         continue
@@ -342,7 +344,7 @@ export class StateWriter {
     if (key === '$enum') {
       if (value !== undefined && !Array.isArray(value) && !isEnumSource(value)
         && !(isEnumBinding(value) && isEnumSource(value.source))) {
-        if (process.env.NODE_ENV !== 'production') {
+        if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') {
           throw new ShikiUsageError(`${showDraftPath(path)}.$enum expects an array, an EnumSource or its .with(params) binding, or undefined.`)
         }
         return
@@ -631,7 +633,7 @@ function storedValue(value: unknown): unknown {
   const ui = prepareUiWrite(value)
   if (ui !== undefined) return ui
   let next = value
-  if (process.env.NODE_ENV !== 'production') next = unwrapReadonly(next)
+  if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') next = unwrapReadonly(next)
   return unwrapDraft(next)
 }
 

@@ -243,5 +243,5 @@ function peelLookupTarget(value: unknown): unknown {
   if (value === null || typeof value !== 'object') return value
   const read = draftRaw.get(value)
   const raw = read ? read() : value
-  return process.env.NODE_ENV !== 'production' ? peelReadonly(raw) : raw
+  return (typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production' ? peelReadonly(raw) : raw
 }

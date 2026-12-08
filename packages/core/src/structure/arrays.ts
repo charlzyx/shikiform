@@ -62,7 +62,7 @@ export class ArrayOps {
     const value = getAt(this.scheduler.writes.values(this.store.values), path)
     if (Array.isArray(value)) return value
     if (value == null) return []
-    if (process.env.NODE_ENV !== 'production') {
+    if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') {
       throw new ShikiUsageError(`Cannot edit rows at ${showDraftPath(path)}: the current value is not an array. Restore an array before calling row operations.`)
     }
     return undefined
@@ -154,7 +154,7 @@ export class ArrayOps {
 
   rowIdent(row: unknown, index: number, rowKey?: string): string {
     // A row read through `getValue` / `form.values` is a view. Identity is stored on the underlying object.
-    if (process.env.NODE_ENV !== 'production') row = peelReadonly(row)
+    if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') row = peelReadonly(row)
     const named = readRowId(row, index, rowKey)
     if (!named.startsWith('#')) return named
     return row && typeof row === 'object' ? this.objectIdentity(row) : named
@@ -162,14 +162,14 @@ export class ArrayOps {
 
   /** Stable object identity shared with `TreeOps` for id-less nodes. */
   objectId(row: object): string {
-    if (process.env.NODE_ENV !== 'production') row = peelReadonly(row)
+    if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') row = peelReadonly(row)
     return this.objectIdentity(row)
   }
 
   /** Transfer object identity when a shallow copy replaces an ancestor node (`editSiblings`). */
   carryObject(from: object, to: object): void {
     if (from === to) return
-    if (process.env.NODE_ENV !== 'production') {
+    if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') {
       from = peelReadonly(from)
       to = peelReadonly(to)
     }

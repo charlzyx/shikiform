@@ -12,7 +12,7 @@ import type { ScopeValue } from '../context'
 export function resolveName(form: FormEngine<any, any>, scope: ScopeValue, name: string): string {
   name = normalizePath(name)
   const path = joinPath(scope.path, name)
-  if (process.env.NODE_ENV !== 'production' && scope.path && name.startsWith(scope.path + '.')) {
+  if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production' && scope.path && name.startsWith(scope.path + '.')) {
     const values = form.values
     if (getAt(values, path) === undefined && getAt(values, name) !== undefined) {
       const relative = name.slice(scope.path.length + 1)

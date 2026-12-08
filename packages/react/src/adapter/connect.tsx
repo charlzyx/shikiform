@@ -510,7 +510,7 @@ export function connect(target: ComponentType<any>, ...enhancers: ConnectEnhance
     const field = useFieldContextOrNull()
     const stable = useStableHandlers(handlerKeys)
     if (field) return render(field, rest, forwarded, stable)
-    if (process.env.NODE_ENV !== 'production' && !warned.has(displayName)) {
+    if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production' && !warned.has(displayName)) {
       warned.add(displayName)
       console.warn(
         `[shikiform] ${displayName} is outside a <Field> and has no \`name\` / \`field\` prop: it renders as the plain ` +

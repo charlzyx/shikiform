@@ -45,7 +45,7 @@ export class TreeOps {
 
   private nodeFallbackId = (node: object): string => {
     if (this.sharedNodeId) return `\0${this.sharedNodeId(node)}`
-    if (process.env.NODE_ENV !== 'production') node = peelReadonly(node)
+    if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') node = peelReadonly(node)
     let id = this.ident.get(node)
     if (!id) {
       id = `treeObj${++this.identN}`
@@ -60,7 +60,7 @@ export class TreeOps {
       return
     }
     if (from === to) return
-    if (process.env.NODE_ENV !== 'production') {
+    if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') {
       from = peelReadonly(from)
       to = peelReadonly(to)
     }

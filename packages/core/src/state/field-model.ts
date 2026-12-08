@@ -90,7 +90,7 @@ export function normalizeUiSpec(spec: FieldUiSpec, where?: string): Partial<Reco
   for (const [slot, props] of [['component', 'componentProps'], ['decorator', 'decoratorProps']] as const) {
     const value = out[slot]
     if (Array.isArray(value)) {
-      if (value[0] == null && process.env.NODE_ENV !== 'production') throw emptySlot(where, slot, value[0])
+      if (value[0] == null && (typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') throw emptySlot(where, slot, value[0])
       out[slot] = value[0]
       if (value[1] !== undefined || out[props] !== undefined) out[props] = { ...value[1], ...(out[props] as object) }
     }

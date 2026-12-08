@@ -114,7 +114,7 @@ export class UiNodes {
 
   /** Draft read of `d.<path>.$ui(name).<key>`. Every read is a dependency, like a field's `$` reads. */
   read(path: string, name: string, key: string): unknown {
-    if (process.env.NODE_ENV !== 'production') assertUiState(path, name, key)
+    if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') assertUiState(path, name, key)
     const id = uiId(path, name)
     const { scheduler } = this
     const source = scheduler.writes.project(path)
@@ -145,11 +145,11 @@ export class UiNodes {
 
   /** Draft write of `d.<path>.$ui(name).<key> = value`: buffered in a reaction / batch like any `$` write. */
   write(path: string, name: string, key: string, value: unknown): void {
-    if (process.env.NODE_ENV !== 'production') assertUiState(path, name, key)
+    if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') assertUiState(path, name, key)
     const prepared = prepareUiWrite(value)
     if (prepared !== undefined) value = prepared
     else {
-      if (process.env.NODE_ENV !== 'production') value = unwrapReadonly(value)
+      if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') value = unwrapReadonly(value)
       value = unwrapDraft(value)
     }
     const id = uiId(path, name)
@@ -199,7 +199,7 @@ export class UiNodes {
     const count = (this.mounts.get(id) ?? 0) + 1
     this.mounts.set(id, count)
     this.everMounted.add(model)
-    if (count > 1 && process.env.NODE_ENV !== 'production') {
+    if (count > 1 && (typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') {
       console.warn(
         `[shikiform] Two UIs named "${name}" are mounted on ${path ? `"${path}"` : 'the root'}: they share one state ` +
           `(${showDraftPath(path)}.$ui('${name}')) and one DOM id. Give each its own ui name.`,
@@ -222,37 +222,35 @@ export class UiNodes {
 
   /** React has mounted (first field / UI effect): from now on, writes to a UI that never mounted warn once. */
   markReady(): void {
-    if (this.ready) return
-    this.ready = true
-    if (this.pending.size) this.schedule()
+    if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') {
+      if (this.ready) return
+      this.ready = true
+      if (this.pending.size) this.schedule()
+    }
   }
 
   private noteWrite(model: UiModel): void {
-    if (process.env.NODE_ENV === 'production' || this.everMounted.has(model) || this.warned.has(model)) return
-    this.pending.add(model)
-    if (this.ready) this.schedule()
+    if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') {
+      if (this.everMounted.has(model) || this.warned.has(model)) return
+      this.pending.add(model)
+      if (this.ready) this.schedule()
+    }
   }
 
   /** Check after the current commit settles: a UI mounted by the same render does not warn. */
   private schedule(): void {
-    if (this.timer !== undefined) return
-    this.timer = setTimeout(() => {
-      this.timer = undefined
-      for (const model of this.pending) {
-        this.pending.delete(model)
-        if (this.everMounted.has(model) || this.warned.has(model) || this.models.get(uiId(model.path, model.name)) !== model) continue
-        this.warned.add(model)
-        console.warn(unmountedMessage(model.path, model.name, this.mountedNames(model.path)))
-      }
-    }, 0)
-  }
-
-  private mountedNames(path: string): string[] {
-    const names: string[] = []
-    for (const model of this.models.values()) {
-      if (model.path === path && this.everMounted.has(model)) names.push(model.name)
+    if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') {
+      if (this.timer !== undefined) return
+      this.timer = setTimeout(() => {
+        this.timer = undefined
+        for (const model of this.pending) {
+          this.pending.delete(model)
+          if (this.everMounted.has(model) || this.warned.has(model) || this.models.get(uiId(model.path, model.name)) !== model) continue
+          this.warned.add(model)
+          console.warn(unmountedMessage(model.path, model.name, mountedNames(this.models, this.everMounted, model.path)))
+        }
+      }, 0)
     }
-    return names
   }
 
   private setFlag(model: UiModel, key: UiFlag, value: boolean | undefined): boolean {
@@ -279,16 +277,25 @@ function uiFlag(reaction: boolean | undefined, jsx: boolean | undefined, fallbac
   return fallback
 }
 
+function mountedNames(models: ReadonlyMap<string, UiModel>, everMounted: WeakSet<UiModel>, path: string): string[] {
+  const names: string[] = []
+  for (const model of models.values()) {
+    if (model.path === path && everMounted.has(model)) names.push(model.name)
+  }
+  return names
+}
+
 function assertUiDraftOpen(scheduler: Scheduler, path: string, name: string, key: string): void {
-  const tracker = scheduler.current()
-  if (tracker?.recordWrites || (!tracker && scheduler.writes.depth > 0)) return
-  if (process.env.NODE_ENV === 'production') return
-  const shown = `${showDraftPath(path)}.$ui(${JSON.stringify(name)}).$${key}`
-  throw new ShikiUsageError(
-    `${shown} was changed after the reaction, watch, or batch that read it returned. ` +
-      `A draft is only writable inside that pass. After it returns, including after await, ` +
-      `write with form.batch((d) => { … }).`,
-  )
+  if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') {
+    const tracker = scheduler.current()
+    if (tracker?.recordWrites || (!tracker && scheduler.writes.depth > 0)) return
+    const shown = `${showDraftPath(path)}.$ui(${JSON.stringify(name)}).$${key}`
+    throw new ShikiUsageError(
+      `${shown} was changed after the reaction, watch, or batch that read it returned. ` +
+        `A draft is only writable inside that pass. After it returns, including after await, ` +
+        `write with form.batch((d) => { … }).`,
+    )
+  }
 }
 
 function assertUiState(path: string, name: string, key: string): void {

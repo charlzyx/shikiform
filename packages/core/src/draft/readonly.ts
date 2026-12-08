@@ -251,7 +251,7 @@ const CLONE_HINT =
  * plain submit payload. In production no views are created, so this is the identity.
  */
 export function toRaw<V>(value: V): V {
-  return peelReadonly(value)
+  return (typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production' ? peelReadonly(value) : value
 }
 
 /** The store object behind a read-only view, or `value` when it is not a view. Does not walk children. */

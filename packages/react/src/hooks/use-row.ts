@@ -11,7 +11,7 @@ import { ShikiUsageError } from '@shikiform/core/internal'
 export function useIndex(): number {
   const scope = useScope()
   if (scope.index < 0) {
-    if (process.env.NODE_ENV !== 'production') {
+    if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') {
       throw new ShikiUsageError('useIndex() must render inside an array row (<ArrayField> rows, ArrayTable cells included).')
     }
     throw new Error('useIndex() must render inside an array row')
@@ -27,7 +27,7 @@ export function useRecord<TRow = any>(): TRow {
   const form = useRequiredForm('useRecord()')
   const scope = useScope()
   if (scope.index < 0 && !scope.pos) {
-    if (process.env.NODE_ENV !== 'production') {
+    if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') {
       throw new ShikiUsageError('useRecord() must render inside an array row (<ArrayField> rows, ArrayTable cells included) or a tree node (<TreeField>).')
     }
     throw new Error('useRecord() must render inside an array row or tree node')

@@ -40,7 +40,7 @@ export class EffectDrafts {
   readValue(path: string): unknown {
     const value = this.peekValue(path)
     if (!this.deps.scheduler.writes.recording) {
-      return process.env.NODE_ENV !== 'production' ? readonlyValue(value, path) : value
+      return (typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production' ? readonlyValue(value, path) : value
     }
     if (!isPatchable(value)) return value
     return createPatchDraft(
@@ -115,16 +115,17 @@ export class EffectDrafts {
 
   /** A draft captured inside a pass and mutated after it returns would write with no subscriber context. */
   private assertOpen(path: string, key: string): void {
-    const scheduler = this.deps.scheduler
-    const tracker = scheduler.current()
-    if (tracker?.recordWrites || (!tracker && scheduler.writes.depth > 0)) return
-    if (process.env.NODE_ENV === 'production') return
-    const shown = `${showDraftPath(path)}.${key}`
-    throw new ShikiUsageError(
-      `${shown} was changed after the reaction, watch, or batch that read it returned. ` +
-        `A draft is only writable inside that pass. After it returns, including after await, ` +
-        `write with form.batch((d) => { … }) or form.setValue(${JSON.stringify(path)}, …).`,
-    )
+    if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') {
+      const scheduler = this.deps.scheduler
+      const tracker = scheduler.current()
+      if (tracker?.recordWrites || (!tracker && scheduler.writes.depth > 0)) return
+      const shown = `${showDraftPath(path)}.${key}`
+      throw new ShikiUsageError(
+        `${shown} was changed after the reaction, watch, or batch that read it returned. ` +
+          `A draft is only writable inside that pass. After it returns, including after await, ` +
+          `write with form.batch((d) => { … }) or form.setValue(${JSON.stringify(path)}, …).`,
+      )
+    }
   }
 
   readRequired(path: string): boolean {

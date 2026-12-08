@@ -171,7 +171,7 @@ export class Validator {
         )
         collected.push(...issues)
       } else if (typeof validate === 'function') {
-        const extra = await validate(process.env.NODE_ENV !== 'production' ? readonlyValue(values, '') : values)
+        const extra = await validate((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production' ? readonlyValue(values, '') : values)
         collected.push(...recordToIssues(extra))
       }
       if (superseded()) return scoped()
@@ -239,8 +239,7 @@ export class Validator {
    */
   /** Development read of one snapshot node. Production returns `value` unchanged. */
   private expose<V>(value: V, path: string): V {
-    if (process.env.NODE_ENV === 'production') return value
-    return readonlyValue(value, path)
+    return (typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production' ? readonlyValue(value, path) : value
   }
 
   private buildCtx(path: string, value: unknown, pos: Pos | undefined, values: unknown, signal?: AbortSignal): ValidateCtx {
@@ -685,7 +684,7 @@ const SETTLE_PASSES = 3
 
 /** Writes replace the values object, so identity is the fast path; equal content counts as unchanged. */
 function sameValues(a: unknown, b: unknown): boolean {
-  if (process.env.NODE_ENV !== 'production') {
+  if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') {
     a = peelReadonly(a)
     b = peelReadonly(b)
   }

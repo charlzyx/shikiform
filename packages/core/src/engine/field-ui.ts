@@ -117,7 +117,7 @@ export class FieldUi {
       patch = () => undefined
     } else if (OBJECT_UI_KEYS.has(key)) {
       if (!isPlainObject(value)) {
-        if (process.env.NODE_ENV !== 'production') {
+        if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') {
           throw new ShikiUsageError(`${showStateKey(opKey)} expects a plain object or undefined to restore lower layers.`)
         }
         return
@@ -194,7 +194,7 @@ export function prepareUiWrite(value: unknown): unknown | undefined {
   const marker = readUiPatch(value)
   if (!marker) return undefined
   let inner = unwrapDraft(marker.value)
-  if (process.env.NODE_ENV !== 'production') inner = unwrapReadonly(inner)
+  if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') inner = unwrapReadonly(inner)
   return uiNestedWrite(marker.keys, inner)
 }
 

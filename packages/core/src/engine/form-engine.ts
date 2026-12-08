@@ -122,7 +122,7 @@ export class FormEngine<T = any, TSubmit = T> implements FormInstance<T, TSubmit
   }
   /** Current values. Write with `setValue`, `batch`, or `reset(values)`. Development: a read-only view. */
   get values(): T {
-    return (process.env.NODE_ENV !== 'production' ? readonlyValue(this.store.values, '') : this.store.values) as T
+    return ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production' ? readonlyValue(this.store.values, '') : this.store.values) as T
   }
 
   /** Baseline `reset()` restores and `dirty` compares against. Cloned on create; replaced by `reset(values)` / `setInitialValues`. */
@@ -180,7 +180,7 @@ export class FormEngine<T = any, TSubmit = T> implements FormInstance<T, TSubmit
   getValue(path: string): unknown {
     const key = String(path)
     const value = this.drafts.peekValue(key)
-    return process.env.NODE_ENV !== 'production' ? readonlyValue(value, normalizePath(key)) : value
+    return (typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production' ? readonlyValue(value, normalizePath(key)) : value
   }
 
   /** Write one path from outside a reaction (`a.b.0` or `a.b[0]`). Marks the field dirty and runs `onChange` validation when configured. */
@@ -504,7 +504,7 @@ export class FormEngine<T = any, TSubmit = T> implements FormInstance<T, TSubmit
     if (key === '$pathOf') {
       return (pos: Pos) => pathOf(path, pos, this.childrenKey(trees.root(path) ?? path))
     }
-    if (process.env.NODE_ENV !== 'production') assertNotWritten(scheduler, path, key)
+    if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') assertNotWritten(scheduler, path, key)
     if (key === '$value') {
       scheduler.track(path, 'value')
       return this.drafts.readValue(path)
@@ -629,7 +629,7 @@ export class FormEngine<T = any, TSubmit = T> implements FormInstance<T, TSubmit
     const active = visible && !disabled && !readOnly
     return {
       path,
-      value: process.env.NODE_ENV !== 'production' ? readonlyValue(getAt(store.values, path), path) : getAt(store.values, path),
+      value: (typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production' ? readonlyValue(getAt(store.values, path), path) : getAt(store.values, path),
       onChange: (value: unknown) => this.writer.commitExternal(path, value),
       onBlur: () => this.blur(path),
       errors: field && active ? shownErrors(field) : [],

@@ -105,7 +105,7 @@ export function useShadowFormOver<TValues = Record<string, any>, TContext = unkn
     targetPath = options.name ? normalizePath(options.name) : ''
   } else if (options.name !== undefined) {
     if (!contextForm) {
-      if (process.env.NODE_ENV !== 'production') {
+      if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') {
         throw new ShikiUsageError('useShadowForm({ name }) needs a surrounding <Form> or a `form` option.')
       }
       throw new Error('useShadowForm({ name }) needs a surrounding <Form> or a `form` option')
@@ -119,7 +119,7 @@ export function useShadowFormOver<TValues = Record<string, any>, TContext = unkn
 
   const isAdd = options.add !== undefined && options.add !== false
   if (isAdd && (!boundHost || !targetPath)) {
-    if (process.env.NODE_ENV !== 'production') {
+    if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') {
       throw new ShikiUsageError(
         'useShadowForm({ add }) needs a bound array path (`name` inside <Form>, `form` + `name`, or an enclosing scope).',
       )
@@ -402,7 +402,7 @@ function writeBack<TValues>(
         ? target.host.structureKeys(target.arrayPath, target.rowKey).find((item) => item.key === target.key)
         : undefined
     if (!found) {
-      if (process.env.NODE_ENV !== 'production') {
+      if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') {
         console.warn(
           `[shikiform] Shadow form row in "${target.arrayPath}" was removed before confirm; skipping write-back.`,
         )

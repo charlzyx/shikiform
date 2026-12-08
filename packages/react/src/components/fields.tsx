@@ -388,7 +388,7 @@ function ArrayFieldImpl<TScope = any, C extends ComponentType<any> = ComponentTy
   const { keys } = array
   const getItemKey = useMemo(() => (index: number) => keys[index]?.key ?? index, [keys])
   const [Container, props] = Array.isArray(component) ? component : [component as ComponentType<any> | undefined, undefined]
-  if (Array.isArray(component) && Container == null && process.env.NODE_ENV !== 'production') {
+  if (Array.isArray(component) && Container == null && (typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') {
     throw emptySlot(`<ArrayField name="${String(name)}">`, 'component', Container)
   }
   if (virtualScroll && Container) {

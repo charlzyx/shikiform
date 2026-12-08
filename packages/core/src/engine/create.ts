@@ -49,7 +49,7 @@ export function createEngine<T, TSubmit = DefaultSubmit, const F extends FieldsI
  * the plumbing, so this is a checked cast for the React / adapter layers.
  */
 export function engineOf<T, TSubmit = T>(form: FormInstance<T, TSubmit>): FormEngine<T, TSubmit> {
-  if (process.env.NODE_ENV !== 'production' && typeof (form as Partial<FormEngine<T, TSubmit>> | null)?.binding !== 'function') {
+  if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production' && typeof (form as Partial<FormEngine<T, TSubmit>> | null)?.binding !== 'function') {
     throw new TypeError('[shikiform] expected a form created by createForm() / useForm()')
   }
   return form as FormEngine<T, TSubmit>

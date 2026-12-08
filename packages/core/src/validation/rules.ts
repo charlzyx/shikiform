@@ -78,17 +78,17 @@ export function normalizeRules(input: RulesInput | undefined, where?: string): R
   if (input == null) return []
   const list = Array.isArray(input) ? input : [input]
   const rules = list.map((item) => (isStandardSchema(item) ? { schema: item } : item))
-  if (process.env.NODE_ENV !== 'production') assertRuleKeys(rules, where)
+  if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') assertRuleKeys(rules, where)
   return rules
 }
 
 /** Draft writes take rule objects in a dense array, unlike a declarative RulesInput. */
 export function checkDraftRules(value: unknown, path: string): value is Rule[] {
   if (isRuleList(value)) {
-    if (process.env.NODE_ENV !== 'production') assertRuleKeys(value, `${showDraftPath(path)}.$rules`)
+    if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') assertRuleKeys(value, `${showDraftPath(path)}.$rules`)
     return true
   }
-  if (process.env.NODE_ENV !== 'production') {
+  if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') {
     throw new ShikiUsageError(`${showDraftPath(path)}.$rules expects an array of rule objects. Use [] to clear the rules.`)
   }
   return false
@@ -158,7 +158,7 @@ function validatorMessages(result: unknown, path: string, fallback: () => string
   if (result === false) return [fallback()]
   if (typeof result === 'string') return [result]
   if (Array.isArray(result) && result.every((message) => typeof message === 'string')) return result.filter(Boolean)
-  if (process.env.NODE_ENV !== 'production') {
+  if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') {
     throw new InvalidValidatorResult(`Validator for ${JSON.stringify(path)} must return a string, a string array, a boolean, null, or undefined.`)
   }
   return [fallback()]
@@ -212,7 +212,7 @@ export function runRules(
       let result: unknown
       try {
         // Development: the value handed to user code is the same read-only view as `getValue` / `$value`.
-        const seen = process.env.NODE_ENV !== 'production' ? readonlyValue(value, ctx.path) : value
+        const seen = (typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production' ? readonlyValue(value, ctx.path) : value
         result = rule.validator(seen, ctx)
       } catch (err) {
         out.push(err instanceof Error && err.message ? err.message : formatMessage(messages, 'fallback', { ...base, error: err }))

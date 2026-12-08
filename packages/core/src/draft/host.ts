@@ -6,7 +6,7 @@ export interface DraftScope {
 
 export function isDraftActive(scope?: DraftScope): boolean {
   if (!scope?.rejectedAsync) return true
-  if (process.env.NODE_ENV !== 'production') {
+  if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') {
     throw new ShikiUsageError(
       'This reaction draft cannot be written after await. Start async work in a watch, then use form.setValue or form.batch.',
     )

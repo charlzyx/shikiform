@@ -48,7 +48,7 @@ function collect(node: unknown, known: Set<object>): void {
  * must not, or a later mutation of the caller's value would change the store.
  */
 function share(node: unknown, known: Set<object>, seen: WeakMap<object, unknown>): unknown {
-  if (process.env.NODE_ENV !== 'production') node = peelReadonly(node)
+  if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') node = peelReadonly(node)
   if (node === null || typeof node !== 'object') return node
   if (known.has(node)) return node
   const cached = seen.get(node)
@@ -99,7 +99,7 @@ function share(node: unknown, known: Set<object>, seen: WeakMap<object, unknown>
  * Primitives return before `keep` is walked.
  */
 export function cloneExternal<V>(value: V, keep: unknown): V {
-  const raw = process.env.NODE_ENV !== 'production' ? peelReadonly(value) : value
+  const raw = (typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production' ? peelReadonly(value) : value
   if (raw === null || typeof raw !== 'object') return raw
   const known = new Set<object>()
   collect(keep, known)

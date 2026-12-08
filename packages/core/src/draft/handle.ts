@@ -118,13 +118,13 @@ export function createHandle(host: DraftHost, path: string, scope = host.draftSc
       if (prop === PATH) return path
       if (prop === 'then') return undefined
       if (typeof prop === 'symbol') {
-        if (process.env.NODE_ENV !== 'production' && (prop === Symbol.iterator || prop === Symbol.toPrimitive)) {
+        if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production' && (prop === Symbol.iterator || prop === Symbol.toPrimitive)) {
           throw misuseSymbol(path, prop)
         }
         return undefined
       }
       const key = String(prop)
-      if (key === 'length' && process.env.NODE_ENV !== 'production' && Array.isArray(host.peekValue?.(path))) {
+      if (key === 'length' && (typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production' && Array.isArray(host.peekValue?.(path))) {
         throw new ShikiUsageError(
           `${showDraftPath(path)}.length is a child path, not the array length: ${showDraftPath(path)} is a draft handle. ` +
             `Read ${showDraftPath(path)}.$value.length (depends on the whole array), or run per-row logic with ` +
@@ -136,7 +136,7 @@ export function createHandle(host: DraftHost, path: string, scope = host.draftSc
         if (near) {
           const owner = host.peekValue?.(path)
           if (owner == null || !hasOwn(owner, key)) {
-            if (process.env.NODE_ENV !== 'production') {
+            if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') {
               throw new ShikiUsageError(`${showDraftPath(path)}.${key} is not a draft state. Did you mean ${showDraftPath(path)}.${near}?`)
             }
             return undefined
@@ -153,7 +153,7 @@ export function createHandle(host: DraftHost, path: string, scope = host.draftSc
     set(_target, prop, value) {
       if (!isDraftActive(scope)) return true
       const key = String(prop)
-      if (process.env.NODE_ENV !== 'production') assertWritable(path, key)
+      if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') assertWritable(path, key)
       if (WRITABLE.has(key)) host.writeState(path, key, value)
       return true
     },
@@ -163,7 +163,7 @@ export function createHandle(host: DraftHost, path: string, scope = host.draftSc
     ownKeys(target) {
       // Development: Object.keys, object spread and rest are mistakes. Production returns the function
       // target's own keys (`prototype` is non-configurable, so the trap must list it) and nothing else.
-      if (process.env.NODE_ENV !== 'production') throw misuseEnum(path)
+      if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') throw misuseEnum(path)
       return Reflect.ownKeys(target)
     },
     getOwnPropertyDescriptor(target, prop) {
@@ -180,12 +180,12 @@ export function createHandle(host: DraftHost, path: string, scope = host.draftSc
  * `$componentProps` …); the node has no value or children.
  */
 export function createUiHandle(host: DraftHost, path: string, name: string, scope = host.draftScope?.(), trackRead?: TrackRead): any {
-  if (process.env.NODE_ENV !== 'production' && (typeof name !== 'string' || !name)) {
+  if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production' && (typeof name !== 'string' || !name)) {
     throw new ShikiUsageError(`${showDraftPath(path)}.$ui(name) takes the UI's name: <Field ui="echo"> / <UI name="tip">.`)
   }
   return new Proxy(Object.create(null), {
     get(_target, prop) {
-      if (process.env.NODE_ENV !== 'production' && (prop === Symbol.iterator || prop === Symbol.toPrimitive)) {
+      if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production' && (prop === Symbol.iterator || prop === Symbol.toPrimitive)) {
         throw misuseSymbol(path, prop)
       }
       if (typeof prop === 'symbol' || prop === 'then') return undefined
@@ -201,7 +201,7 @@ export function createUiHandle(host: DraftHost, path: string, name: string, scop
       return false
     },
     ownKeys(target) {
-      if (process.env.NODE_ENV !== 'production') throw misuseEnum(path)
+      if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') throw misuseEnum(path)
       return Reflect.ownKeys(target)
     },
   })

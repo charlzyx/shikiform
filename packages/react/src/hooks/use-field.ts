@@ -237,7 +237,7 @@ export function useNamedField(name: string, options?: UseFieldOptions, primaryFi
   const scope = useScope()
   const path = resolveName(form, scope, String(name))
   const ui = options?.ui
-  if (ui && process.env.NODE_ENV !== 'production') warnInstanceOptions(path, ui, options!)
+  if (ui && (typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') warnInstanceOptions(path, ui, options!)
   const validatorRefs = useRef<Array<((value: any, ctx: any) => any) | undefined>>([])
   const validatorWrappers = useRef<Array<((value: any, ctx: any) => any) | undefined>>([])
   const spec = options && !ui
@@ -347,7 +347,7 @@ export function useUiNode(form: FormEngine<any, any>, path: string, ui: string |
   useEffect(() => {
     form.markUiReady()
     if (ui) return form.claimUi(path, ui, kind)
-    if (process.env.NODE_ENV !== 'production' && primaryField) return claimPrimaryField(form, path)
+    if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production' && primaryField) return claimPrimaryField(form, path)
   }, [form, path, ui, kind, primaryField])
 }
 

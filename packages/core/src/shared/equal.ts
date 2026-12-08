@@ -13,7 +13,7 @@ interface ActiveComparisons {
 
 function equal(a: unknown, b: unknown, active?: ActiveComparisons): boolean {
   // A development view and its stored object compare equal. Production never creates views.
-  if (process.env.NODE_ENV !== 'production') {
+  if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') {
     a = peelReadonly(a)
     b = peelReadonly(b)
   }
@@ -95,7 +95,7 @@ function equalCollection(
 
 export function clone<T>(value: T): T {
   // Development views (`getValue`, `$value`) are proxies; structuredClone rejects them. Peel them first.
-  const plain = process.env.NODE_ENV !== 'production' ? unwrapReadonly(value) : value
+  const plain = (typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production' ? unwrapReadonly(value) : value
   if (typeof structuredClone === 'function') return structuredClone(plain)
   return JSON.parse(JSON.stringify(plain)) as T
 }
@@ -136,7 +136,7 @@ export function differsExcept(a: unknown, b: unknown, path: string, skip: readon
   }
 
   function differs(left: unknown, right: unknown, at: string): boolean {
-    if (process.env.NODE_ENV !== 'production') {
+    if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') {
       left = peelReadonly(left)
       right = peelReadonly(right)
     }

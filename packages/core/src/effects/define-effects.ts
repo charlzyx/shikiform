@@ -54,7 +54,7 @@ export function defineEffects<T>(factory: (api: EffectsAPI<T>) => void): EffectD
       const runtime = form as EffectsRuntime<T>
       const reaction = Object.assign(
         (effect: (d: Draft<T>) => void) => {
-          const id = runtime.nextId('reaction', dev() ? callSite() : undefined)
+          const id = runtime.nextId('reaction', (typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production' ? callSite() : undefined)
           const run = () => {
             const result = runtime.runWith({ id, deps: true, writes: true }, () => effect(runtime.draft))
             runtime.setDeps(id, result.deps)
@@ -65,7 +65,7 @@ export function defineEffects<T>(factory: (api: EffectsAPI<T>) => void): EffectD
         },
         {
           each(target: unknown, effect: Function) {
-            installEach(runtime as EachRuntime, target, effect, dev() ? callSite() : undefined)
+            installEach(runtime as EachRuntime, target, effect, (typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production' ? callSite() : undefined)
           },
         },
       ) as EffectsAPI<T>['reaction']
@@ -107,8 +107,6 @@ export function defineEffects<T>(factory: (api: EffectsAPI<T>) => void): EffectD
     },
   }
 }
-
-const dev = () => process.env.NODE_ENV !== 'production'
 
 /**
  * Path of a handle passed to `each`, taken once at registration.

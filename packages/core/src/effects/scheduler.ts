@@ -143,20 +143,6 @@ export class Scheduler {
     return id
   }
 
-  /** `reaction:2 at src/x.ts:12:5: reads d.a.$value; writes d.b.$value`; row / node instances name their row. */
-  describe(id: string): string {
-    const base = id.replace(/[#@].*$/, '')
-    const kind = base.replace(/:\d+$/, '')
-    const row = id.length > base.length ? ` [${id[base.length] === '#' ? 'row' : 'node'} ${id.slice(base.length + 1)}]` : ''
-    const site = this.sites.get(base)
-    const reads = [...(this.reactionDeps.get(id) ?? [])].map(showStateKey)
-    const writes = (this.lastWrites.get(id) ?? []).map(showStateKey)
-    const parts = [`reads ${reads.length ? list(reads) : 'nothing'}`]
-    if (writes.length) parts.push(`writes ${list(writes)}`)
-    const name = kind === 'reaction' ? base : `reaction.${base}`
-    return `${name}${row}${site ? ` at ${site}` : ''}: ${parts.join('; ')}`
-  }
-
   current(): Tracker | undefined { return this.stack[this.stack.length - 1] }
   retrackWatches(): void { for (const retrack of this.watchSources.values()) retrack() }
 
@@ -324,7 +310,9 @@ export class Scheduler {
       }
       this.valueCommit = commit
       try {
-        if (id && process.env.NODE_ENV !== 'production' && isReactionId(id)) this.lastWrites.set(id, writes.map((op) => op.key).filter(Boolean))
+        if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production' && id && isReactionId(id)) {
+          this.lastWrites.set(id, writes.map((op) => op.key).filter(Boolean))
+        }
         for (const op of writes) {
           op.apply()
           if (id && op.key) this.claimOwner(id, op.key)
@@ -360,23 +348,23 @@ export class Scheduler {
   }
   /** Two different reactions writing the same key is a dev error. Watches may share keys. */
   private claimOwner(id: string, key: string): void {
-    if (process.env.NODE_ENV === 'production' || !isReactionId(id)) return
-    const owner = this.writeOwners.get(key)
-    if (owner && owner !== id) {
-      throw new ShikiConflictError(
-        key,
-        owner,
-        id,
-        `${showStateKey(key)} is written by two reactions:\n  1. ${this.describe(owner)}\n  2. ${this.describe(id)}\n` +
-          `A derived state has one writer: compute it in one reaction from both inputs, ` +
-          `or move the write that is an action ("when X changes, set Y") into watch.`,
-      )
-    }
-    this.writeOwners.set(key, id)
-    if (id.startsWith('each:')) {
-      let keys = this.ownedByInstance.get(id)
-      if (!keys) this.ownedByInstance.set(id, (keys = new Set()))
-      keys.add(key)
+    if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') {
+      if (!isReactionId(id)) return
+      const owner = this.writeOwners.get(key)
+      if (owner && owner !== id) {
+        throw new ShikiConflictError(
+          key, owner, id,
+          `${showStateKey(key)} is written by two reactions:\n  1. ${describeRunner(owner, this.sites, this.reactionDeps, this.lastWrites)}\n  2. ${describeRunner(id, this.sites, this.reactionDeps, this.lastWrites)}\n` +
+            `A derived state has one writer: compute it in one reaction from both inputs, ` +
+            `or move the write that is an action ("when X changes, set Y") into watch.`,
+        )
+      }
+      this.writeOwners.set(key, id)
+      if (id.startsWith('each:')) {
+        let keys = this.ownedByInstance.get(id)
+        if (!keys) this.ownedByInstance.set(id, (keys = new Set()))
+        keys.add(key)
+      }
     }
   }
 
@@ -582,16 +570,18 @@ export class Scheduler {
 
   private cycleError(): ShikiCycleError {
     const tail = this.trace.slice(-12)
-    if (process.env.NODE_ENV === 'production') return new ShikiCycleError(tail)
-    const loop: string[] = []
-    for (const id of tail) if (!loop.includes(id)) loop.push(id)
-    const chain = loop.map((id) => `  ${this.describe(id)}`).join('\n')
-    return new ShikiCycleError(
-      tail,
-      `Reactions did not settle after 10 passes; these keep re-running each other:\n${chain}\n` +
-        `A reaction must not write a state that (through other reactions) feeds back into what it reads. ` +
-        `Derive one direction only, or use watch for the reverse edit.`,
-    )
+    if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') {
+      const loop: string[] = []
+      for (const id of tail) if (!loop.includes(id)) loop.push(id)
+      const chain = loop.map((id) => `  ${describeRunner(id, this.sites, this.reactionDeps, this.lastWrites)}`).join('\n')
+      return new ShikiCycleError(
+        tail,
+        `Reactions did not settle after 10 passes; these keep re-running each other:\n${chain}\n` +
+          `A reaction must not write a state that (through other reactions) feeds back into what it reads. ` +
+          `Derive one direction only, or use watch for the reverse edit.`,
+      )
+    }
+    return new ShikiCycleError(tail)
   }
 
   flush(): void {
@@ -680,12 +670,24 @@ export function assertNotWritten(scheduler: Scheduler, path: string, draftKey: s
 export function guardReactionAction(scheduler: Scheduler, action: 'reset' | 'submit'): boolean {
   const tracker = scheduler.current()
   if (!tracker?.recordWrites || !isReactionId(tracker.id)) return false
-  if (process.env.NODE_ENV !== 'production') {
+  if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') {
     throw new ShikiUsageError(
       `form.${action}() runs inside a reaction. Write field values through the draft or move the action to a watch.`,
     )
   }
   return true
+}
+
+function describeRunner(id: string, sites: Map<string, string>, deps: Map<string, Set<string>>, writesMap: Map<string, string[]>): string {
+  const base = id.replace(/[#@].*$/, '')
+  const kind = base.replace(/:\d+$/, '')
+  const row = id.length > base.length ? ` [${id[base.length] === '#' ? 'row' : 'node'} ${id.slice(base.length + 1)}]` : ''
+  const site = sites.get(base)
+  const reads = [...(deps.get(id) ?? [])].map(showStateKey)
+  const writes = (writesMap.get(id) ?? []).map(showStateKey)
+  const parts = [`reads ${reads.length ? list(reads) : 'nothing'}`]
+  if (writes.length) parts.push(`writes ${list(writes)}`)
+  return `${kind === 'reaction' ? base : `reaction.${base}`}${row}${site ? ` at ${site}` : ''}: ${parts.join('; ')}`
 }
 
 function isObjectEntry(id: string): boolean {
