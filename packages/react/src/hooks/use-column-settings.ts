@@ -18,7 +18,7 @@ export interface ColumnSetting {
 }
 
 /** Table density, cycled by the settings toolbar. */
-export type TableDensity = 'large' | 'middle' | 'small'
+export type TableDensity = 'comfortable' | 'standard' | 'compact'
 
 /** `toggle` / `move` / `moveKey` / `setWidth` / `setDensity` / `reset` keep one identity; `dragProps(key)` is a render getter. */
 export interface ColumnSettingsApi {
@@ -70,7 +70,7 @@ export interface ColumnDragProps {
  */
 export function useColumnSettings(columns: readonly ColumnSettingInput[]): ColumnSettingsApi {
   const initial = useRef(columns)
-  const [state, setState] = useState(() => ({ order: columns.map((column) => column.key), hidden: hiddenOf(columns), widths: {} as Record<string, number>, density: 'middle' as TableDensity }))
+  const [state, setState] = useState(() => ({ order: columns.map((column) => column.key), hidden: hiddenOf(columns), widths: {} as Record<string, number>, density: 'standard' as TableDensity }))
   const known = columns.map((column) => column.key)
   const knownRef = useRef(known)
   knownRef.current = known
@@ -148,7 +148,7 @@ export function useColumnSettings(columns: readonly ColumnSettingInput[]): Colum
     },
   })
   const reset = useCallback(
-    () => setState({ order: initial.current.map((column) => column.key), hidden: hiddenOf(initial.current), widths: {}, density: 'middle' }),
+    () => setState({ order: initial.current.map((column) => column.key), hidden: hiddenOf(initial.current), widths: {}, density: 'standard' }),
     [],
   )
   const visibleKeys = useMemo(

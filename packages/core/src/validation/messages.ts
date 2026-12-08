@@ -92,7 +92,7 @@ export interface FormMessages {
   /** Selection bar: invert the page. */
   selectionInvert: MessageTemplate<NoParams>
   /** Density tooltip. */
-  density: MessageTemplate<{ density: 'large' | 'middle' | 'small' }>
+  density: MessageTemplate<{ density: 'comfortable' | 'standard' | 'compact' }>
   /** Column settings popover title. */
   columnSettings: MessageTemplate<NoParams>
   /** Shadow trigger default text. */
@@ -158,7 +158,7 @@ export const zhCN: FormMessages = {
   selectionClear: '清空',
   selectionAll: '全选',
   selectionInvert: '反选',
-  density: ({ density }) => `密度：${{ large: '宽松', middle: '默认', small: '紧凑' }[density]}`,
+  density: ({ density }) => `密度：${{ comfortable: '宽松', standard: '标准', compact: '紧凑' }[density]}`,
   columnSettings: '列配置',
   edit: '编辑',
   ok: '确定',
@@ -205,7 +205,7 @@ export const enUS: FormMessages = {
   selectionClear: 'Clear',
   selectionAll: 'Select all',
   selectionInvert: 'Invert',
-  density: ({ density }) => `Density: ${{ large: 'Large', middle: 'Default', small: 'Compact' }[density]}`,
+  density: ({ density }) => `Density: ${{ comfortable: 'Comfortable', standard: 'Standard', compact: 'Compact' }[density]}`,
   columnSettings: 'Columns',
   edit: 'Edit',
   ok: 'OK',

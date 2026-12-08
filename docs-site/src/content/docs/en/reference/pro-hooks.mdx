@@ -72,7 +72,7 @@ useColumnSettings(columns: readonly ColumnSettingInput[]): ColumnSettingsApi
 // ColumnSettingsApi: { items, visibleKeys, toggle(key), move(from, to), moveKey(from, to), setWidth(key, width), density, setDensity(d), reset(), dragProps(key), drag }
 ```
 
-Track visibility, order, width and density. Use `dragProps(key)` on column controls. Widths have a 40 px minimum. Updated column `title`s in the `columns` input flow through to `items` while keeping user settings and stable action identities. Added columns append to the current order. `reset` restores initial settings.
+Track visibility, order, width and density (`'comfortable' | 'standard' | 'compact'`, default `'standard'`). Use `dragProps(key)` on column controls. Widths have a 40 px minimum. Updated column `title`s in the `columns` input flow through to `items` while keeping user settings and stable action identities. Added columns append to the current order. `reset` restores initial settings.
 
 ## enumItems
 

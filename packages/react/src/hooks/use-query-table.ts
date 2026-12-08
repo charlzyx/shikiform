@@ -31,10 +31,10 @@ export interface QuerySort {
 export type QueryFilters = Record<string, Array<string | number | boolean>>
 
 /**
- * The parts of an antd `Table` `onChange` sorter result the hook reads. Structural, so the hook does not import antd.
- * `columnKey` wins over `field` (`dataIndex`); an array `field` is joined with `.`.
+ * Structural shape of a table sort-change payload accepted by `onTableChange` / `normalizeSort`.
+ * `columnKey` wins over `field`; an array `field` is joined with `.`.
  */
-export interface TableSorterLike {
+export interface SortChangeLike {
   columnKey?: unknown
   field?: unknown
   order?: 'ascend' | 'descend' | null
@@ -433,7 +433,7 @@ export function useQueryTable<TValues, TParams = TValues, TRow = unknown, TExtra
     setFilters: (next: QueryFilters | Record<string, unknown>) => applyTable(null, normalizeFilters(next)),
     onTableChange: (_pagination: unknown, filters?: Record<string, unknown>, sorter?: unknown, extra?: { action?: string }) => {
       if (extra?.action === 'paginate') return
-      applyTable(sorter === undefined ? null : normalizeSort(sorter as TableSorterLike | TableSorterLike[]), filters === undefined ? null : normalizeFilters(filters))
+      applyTable(sorter === undefined ? null : normalizeSort(sorter as SortChangeLike | SortChangeLike[]), filters === undefined ? null : normalizeFilters(filters))
     },
   }
   const latest = useRef(impl)
@@ -472,9 +472,9 @@ export function useQueryTable<TValues, TParams = TValues, TRow = unknown, TExtra
   return api
 }
 
-/** antd sorter result(s) → `QuerySort[]`. Columns without an order are dropped. */
-export function normalizeSort(sorter: TableSorterLike | TableSorterLike[] | QuerySort[] | null | undefined): QuerySort[] {
-  const list = (Array.isArray(sorter) ? sorter : sorter ? [sorter] : []) as Array<TableSorterLike & Partial<QuerySort>>
+/** Normalize table sort-change payload(s) into `QuerySort[]`. Columns without an order are dropped. */
+export function normalizeSort(sorter: SortChangeLike | SortChangeLike[] | QuerySort[] | null | undefined): QuerySort[] {
+  const list = (Array.isArray(sorter) ? sorter : sorter ? [sorter] : []) as Array<SortChangeLike & Partial<QuerySort>>
   const out: QuerySort[] = []
   for (const item of list) {
     if (item.order !== 'ascend' && item.order !== 'descend') continue

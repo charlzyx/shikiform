@@ -260,10 +260,10 @@ describe.each(['development', 'production'] as const)('flow React in %s', (mode)
       { key: 'team', title, width: 72 }, { key: 'name', title: 'Name' },
     ]), { initialProps: { title: initial } })
     const { setWidth, setDensity, move, reset } = result.current
-    act(() => { setWidth('team', 150); setDensity('small'); move(0, 1) })
+    act(() => { setWidth('team', 150); setDensity('compact'); move(0, 1) })
     rerender({ title: translated })
     act(reset)
-    expect(result.current).toMatchObject({ setWidth, setDensity, move, reset, density: 'middle' })
+    expect(result.current).toMatchObject({ setWidth, setDensity, move, reset, density: 'standard' })
     expect(result.current.items[0]).toEqual({ key: 'team', title: translated, show: true, width: 72 })
     expect(result.current.items[0].title).toBe(translated)
   })

@@ -53,7 +53,7 @@ export type {
   QuerySort,
   QueryRequestResult,
   QueryTableApi,
-  TableSorterLike,
+  SortChangeLike,
   UseQueryTableOptions,
 } from './hooks/use-query-table'
 export { useArrayTable } from './hooks/use-array-table'

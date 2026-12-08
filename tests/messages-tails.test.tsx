@@ -40,7 +40,7 @@ describe('built-in texts go through messages', () => {
     setDefaultMessages(enUS)
     expect(form.message('reset')).toBe('Reset')
     const { result } = renderHook(() => useFormMessage())
-    expect(result.current('density', { density: 'small' })).toBe('Density: Compact')
+    expect(result.current('density', { density: 'compact' })).toBe('Density: Compact')
   })
 
   it('Submit and Reset follow the form messages', () => {
