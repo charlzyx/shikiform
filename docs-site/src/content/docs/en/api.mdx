@@ -105,7 +105,7 @@ interface TreeHandle<TNode> {
   insert(pos: Pos, node: TNode): void
   remove(pos: Pos): void
   replace(pos: Pos, node: TNode): void
-  move(from: Pos, to: Pos): MoveResult   // Use final coordinates. A rejected move into a descendant returns a reason.
+  move(from: Pos, to: Pos): MoveResult   // Current-tree coordinates (target parent adjusts automatically if `from` precedes it). Refuses moves into a descendant.
   dragProps(pos: Pos): DragProps
 }
 ```
@@ -182,7 +182,7 @@ Tree positions are arrays of indices. Use `pathOf` and `posOf` to translate betw
 // Tree positions are index paths. [0, 2] is the third child of the first node.
 pathOf(root: string, pos: Pos, childrenKey = 'children'): string          // pathOf('menus', [0, 2]) → 'menus.0.children.2'
 posOf(root: string, path: string, childrenKey = 'children'): Pos | undefined
-moveNode(nodes: any[], from: Pos, to: Pos, childrenKey?, canMove?, messages?): TreeMoveResult  // Returns a new array. The destination is the final position.
+moveNode(nodes: any[], from: Pos, to: Pos, childrenKey?, canMove?, messages?): TreeMoveResult  // Returns a new array. `from` and `to` use current-tree coordinates (target parent adjusts if `from` precedes it).
 
 // Combination selection
 comboMatch(table, selection): boolean                                     // Check whether any combination matches every selected dimension.

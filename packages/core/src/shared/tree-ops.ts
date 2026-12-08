@@ -1,3 +1,4 @@
+import { copyData } from '../draft/plain-clone'
 import { formatMessage, type FormMessages } from '../validation/messages'
 import { getAt, normalizePath } from './path'
 
@@ -103,10 +104,13 @@ export interface CanMoveArgs {
 }
 
 /**
- * Move `from` so that its final coordinate is `to`.
- * `to` is the index path **after** the move (not the pre-removal insertion slot).
- * Moving a node into itself or its descendant is refused. Refusal reasons come from `messages` (`treeIntoSelf` …),
- * then the app defaults.
+ * Move `from` to target coordinate `to` (both in the current tree's coordinate space).
+ * - Moving a node into itself or its descendant (`isPosPrefix(from, to)`) is refused (`treeIntoSelf`).
+ * - `to.slice(0, -1)` names the target parent in `nodes`; if removing `from` shifts an ancestor of that parent,
+ *   the parent coordinate is adjusted automatically so moving `[..., i]` into its next sibling `[..., i + 1, 0]` works.
+ * - Within the same parent, `to[to.length - 1]` is the final sibling index; across parents, it is the insertion index
+ *   in the target parent's children list. A missing children array on an existing target parent is created.
+ * Refusal reasons come from `messages` (`treeIntoSelf` …), then the app defaults.
  */
 export function moveNode(
   nodes: any[],
@@ -117,8 +121,21 @@ export function moveNode(
   messages?: Partial<FormMessages>,
 ): TreeMoveResult {
   const result = moveTreeNode(nodes, from, to, childrenKey, canMove, messages)
-  if (result.tree) result.tree = cloneNodes(result.tree)
+  if (result.tree) result.tree = copyData(result.tree)
   return result
+}
+
+/** Adjust a pre-removal parent coordinate after removing `from`. */
+function adjustParentPos(from: Pos, parentPos: Pos): Pos {
+  const depth = from.length - 1
+  if (parentPos.length < from.length) return parentPos
+  for (let i = 0; i < depth; i++) {
+    if (parentPos[i] !== from[i]) return parentPos
+  }
+  if (parentPos[depth]! <= from[depth]!) return parentPos
+  const adjusted = parentPos.slice()
+  adjusted[depth] = adjusted[depth]! - 1
+  return adjusted
 }
 
 export function moveTreeNode(
@@ -128,6 +145,7 @@ export function moveTreeNode(
   childrenKey: string,
   canMove?: (args: CanMoveArgs) => string | null | undefined,
   messages?: Partial<FormMessages>,
+  onCopy?: (from: object, to: object) => void,
 ): TreeMoveResult {
   const refuse = (key: 'treeEmptyPos' | 'treeIntoSelf' | 'treeSourceMissing' | 'treeTargetMissing'): TreeMoveResult => ({
     ok: false,
@@ -139,58 +157,71 @@ export function moveTreeNode(
   if (node == null) return refuse('treeSourceMissing')
   const parentPos = to.slice(0, -1)
   if (parentPos.length && isPosPrefix(from, parentPos)) return refuse('treeIntoSelf')
-  const removed = deleteNode(nodes, from, childrenKey)
+  const removed = deleteNode(nodes, from, childrenKey, onCopy)
   if (!removed) return refuse('treeSourceMissing')
+  const targetParent = adjustParentPos(from, parentPos)
   if (canMove) {
-    const toParent = parentPos.length ? getNode(removed, parentPos, childrenKey) : null
-    if (parentPos.length && toParent == null) return refuse('treeTargetMissing')
+    const toParent = targetParent.length ? getNode(removed, targetParent, childrenKey) : null
+    if (targetParent.length && toParent == null) return refuse('treeTargetMissing')
     const reason = canMove({ from, to, node, toParent })
     if (reason) return { ok: false, reason }
   }
-  const tree = editSiblings(removed, parentPos, childrenKey, (siblings) => {
+  const tree = editSiblings(removed, targetParent, childrenKey, (siblings) => {
     const index = Math.min(Math.max(to[to.length - 1]!, 0), siblings.length)
     siblings.splice(index, 0, node)
-  })
+  }, true, 0, onCopy)
   return tree ? { ok: true, tree } : refuse('treeTargetMissing')
 }
 
 /** Insert `node` at `pos`. Creates a missing children array on an existing parent. */
-export function insertNode(nodes: any[], pos: Pos, node: unknown, childrenKey: string): any[] | undefined {
+export function insertNode(
+  nodes: any[], pos: Pos, node: unknown, childrenKey: string, onCopy?: (from: object, to: object) => void,
+): any[] | undefined {
   if (!pos.length) return undefined
   return editSiblings(nodes, pos.slice(0, -1), childrenKey, (siblings) => {
     const index = Math.min(Math.max(pos[pos.length - 1]!, 0), siblings.length)
     siblings.splice(index, 0, node)
-  }, true)
+  }, true, 0, onCopy)
 }
 
 /** Append `node` at the root or to the children of `parentPos`. */
-export function pushNode(nodes: any[], node: unknown, parentPos: Pos | undefined, childrenKey: string): any[] | undefined {
-  return editSiblings(nodes, parentPos ?? [], childrenKey, (siblings) => { siblings.push(node) }, true)
+export function pushNode(
+  nodes: any[], node: unknown, parentPos: Pos | undefined, childrenKey: string, onCopy?: (from: object, to: object) => void,
+): any[] | undefined {
+  return editSiblings(nodes, parentPos ?? [], childrenKey, (siblings) => { siblings.push(node) }, true, 0, onCopy)
 }
 
 /** Remove the node at `pos`. Returns `undefined` when `pos` is empty or missing. */
-export function deleteNode(nodes: any[], pos: Pos, childrenKey: string): any[] | undefined {
-  return editNode(nodes, pos, childrenKey, (siblings, index) => { siblings.splice(index, 1) })
+export function deleteNode(
+  nodes: any[], pos: Pos, childrenKey: string, onCopy?: (from: object, to: object) => void,
+): any[] | undefined {
+  return editNode(nodes, pos, childrenKey, (siblings, index) => { siblings.splice(index, 1) }, onCopy)
 }
 
 /** Replace the node at `pos`. Returns `undefined` when `pos` is empty or missing. */
-export function replaceNode(nodes: any[], pos: Pos, node: unknown, childrenKey: string): any[] | undefined {
-  return editNode(nodes, pos, childrenKey, (siblings, index) => { siblings[index] = node })
+export function replaceNode(
+  nodes: any[], pos: Pos, node: unknown, childrenKey: string, onCopy?: (from: object, to: object) => void,
+): any[] | undefined {
+  return editNode(nodes, pos, childrenKey, (siblings, index) => { siblings[index] = node }, onCopy)
 }
 
-function editNode(nodes: any[], pos: Pos, childrenKey: string, edit: (siblings: any[], index: number) => void): any[] | undefined {
+function editNode(
+  nodes: any[], pos: Pos, childrenKey: string, edit: (siblings: any[], index: number) => void,
+  onCopy?: (from: object, to: object) => void,
+): any[] | undefined {
   if (!pos.length) return undefined
   const index = pos[pos.length - 1]!
   return editSiblings(nodes, pos.slice(0, -1), childrenKey, (siblings) => {
     if (index < 0 || index >= siblings.length) return false
     edit(siblings, index)
-  })
+  }, false, 0, onCopy)
 }
 
 /** Copy only the ancestor nodes and child arrays on the way to the edited list. */
 function editSiblings(
   nodes: any[], parent: Pos, childrenKey: string,
   edit: (siblings: any[]) => void | false, create = false, depth = 0,
+  onCopy?: (from: object, to: object) => void,
 ): any[] | undefined {
   if (depth === parent.length) {
     const next = nodes.slice()
@@ -202,16 +233,13 @@ function editSiblings(
   const children = node[childrenKey]
   const list = Array.isArray(children) ? children : create && children == null ? [] : undefined
   if (!list) return undefined
-  const nextChildren = editSiblings(list, parent, childrenKey, edit, create, depth + 1)
+  const nextChildren = editSiblings(list, parent, childrenKey, edit, create, depth + 1, onCopy)
   if (!nextChildren) return undefined
   const next = nodes.slice()
-  next[index] = { ...node, [childrenKey]: nextChildren }
+  const copied = { ...node, [childrenKey]: nextChildren }
+  onCopy?.(node, copied)
+  next[index] = copied
   return next
-}
-
-function cloneNodes(nodes: any[]): any[] {
-  if (typeof structuredClone === 'function') return structuredClone(nodes)
-  return JSON.parse(JSON.stringify(nodes))
 }
 
 /** Where each row id sits, using `rowKey` (default `id`). */

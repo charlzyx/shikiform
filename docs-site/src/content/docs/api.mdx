@@ -212,7 +212,7 @@ const effects = defineEffects<Values>(({ reaction, watch, draft, query }) => {
 // 树坐标：pos 是下标路径（[0, 2] = 第 1 个节点的第 3 个子节点）
 pathOf(root: string, pos: Pos, childrenKey = 'children'): string          // pathOf('menus', [0, 2]) → 'menus.0.children.2'
 posOf(root: string, path: string, childrenKey = 'children'): Pos | undefined
-moveNode(nodes: any[], from: Pos, to: Pos, childrenKey?, canMove?, messages?): TreeMoveResult  // 不改原数组；to 是移动后的坐标
+moveNode(nodes: any[], from: Pos, to: Pos, childrenKey?, canMove?, messages?): TreeMoveResult  // 不改原数组；from 与 to 均使用当前树坐标（同父级按最终下标、跨父级自动扣减移除偏移）
 
 // 组合选择
 comboMatch(table, selection): boolean                                     // 组合表里是否有一行满足所有已选维度

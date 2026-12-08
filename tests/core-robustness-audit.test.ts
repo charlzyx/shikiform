@@ -214,24 +214,33 @@ describe('core robustness audit regressions', () => {
     expect(cyclic.dirty).toBe(true)
   })
 
-  it('passes the post-removal toParent to moveNode canMove and refuses shifted-out targets', () => {
+  it('resolves pre-removal target parent consistently for moveNode canMove and refuses missing parents (#36)', () => {
     const nodes = [
       { id: 'A', children: [] },
       { id: 'B', children: [] },
       { id: 'C', children: [] },
     ]
     const seen: unknown[] = []
-    const res = moveNode(nodes, [0], [1, 0], 'children', ({ toParent }) => {
+    const resB = moveNode(nodes, [0], [1, 0], 'children', ({ toParent }) => {
       seen.push(toParent?.id)
+      return toParent?.id === 'B' ? 'no drop into B' : undefined
+    })
+    expect(seen).toEqual(['B'])
+    expect(resB.ok).toBe(false)
+    expect(resB.reason).toBe('no drop into B')
+
+    const seenC: unknown[] = []
+    const resC = moveNode(nodes, [0], [2, 0], 'children', ({ toParent }) => {
+      seenC.push(toParent?.id)
       return toParent?.id === 'C' ? 'no drop into C' : undefined
     })
-    expect(seen).toEqual(['C'])
-    expect(res.ok).toBe(false)
-    expect(res.reason).toBe('no drop into C')
+    expect(seenC).toEqual(['C'])
+    expect(resC.ok).toBe(false)
+    expect(resC.reason).toBe('no drop into C')
 
-    // Target [1, 0] does not exist after removing [0] from a 2-node root
+    // Target [2, 0] does not exist in a 2-node root
     const canMove = vi.fn(() => undefined)
-    const missing = moveNode([{ id: 'A', children: [] }, { id: 'B', children: [] }], [0], [1, 0], 'children', canMove)
+    const missing = moveNode([{ id: 'A', children: [] }, { id: 'B', children: [] }], [0], [2, 0], 'children', canMove)
     expect(missing.ok).toBe(false)
     expect(canMove).not.toHaveBeenCalled()
   })

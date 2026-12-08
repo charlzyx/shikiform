@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { pathOf, posOf } from '@shikiform/core'
+import { createForm, moveNode, pathOf, posOf } from '@shikiform/core'
 import { isPosPrefix } from '../packages/core/src/shared/tree-ops'
 import { createEngine } from '../packages/core/src/engine/create'
 import { fieldErrorsOf } from './field-errors'
@@ -87,5 +87,68 @@ describe('tree move', () => {
     const refused = form.moveTree('nodes', [0], [0, 0])
     expect(refused.ok).toBe(false)
     expect(form.getValue('nodes.0.id')).toBe('a')
+  })
+
+  it('moves a node into its immediate next sibling at any depth (#36)', () => {
+    const two = [
+      { id: 'A', children: [] as any[] },
+      { id: 'B', children: [] as any[] },
+    ]
+    const moved = moveNode(two, [0], [1, 0])
+    expect(moved.ok).toBe(true)
+    expect(moved.tree).toEqual([{ id: 'B', children: [{ id: 'A', children: [] }] }])
+
+    // With 3 roots [A, B, C]: [0] -> [1, 0] moves A under B (not C), and [0] -> [2, 0] moves A under C.
+    const three = [
+      { id: 'A', children: [] as any[] },
+      { id: 'B', children: [] as any[] },
+      { id: 'C', children: [] as any[] },
+    ]
+    const underB = moveNode(three, [0], [1, 0])
+    expect(underB.ok).toBe(true)
+    expect(underB.tree!.map((n: any) => n.id)).toEqual(['B', 'C'])
+    expect(underB.tree![0].children.map((n: any) => n.id)).toEqual(['A'])
+
+    const underC = moveNode(three, [0], [2, 0])
+    expect(underC.ok).toBe(true)
+    expect(underC.tree!.map((n: any) => n.id)).toEqual(['B', 'C'])
+    expect(underC.tree![1].children.map((n: any) => n.id)).toEqual(['A'])
+
+    // Nested sibling: [0, 0] -> [0, 1, 0] moves A1 under A2.
+    const nested = [{ id: 'A', children: [{ id: 'A1', children: [] }, { id: 'A2', children: [] }] }]
+    const movedNested = moveNode(nested, [0, 0], [0, 1, 0])
+    expect(movedNested.ok).toBe(true)
+    expect(movedNested.tree).toEqual([
+      { id: 'A', children: [{ id: 'A2', children: [{ id: 'A1', children: [] }] }] },
+    ])
+
+    // Moving into self or descendant is still refused.
+    expect(moveNode(two, [0], [0, 0]).ok).toBe(false)
+    expect(moveNode(two, [0], [0]).ok).toBe(false)
+  })
+
+  it('creates a missing children array when moving into a leaf parent and accepts dev readonly views (#36)', () => {
+    const form = createEngine<{ menus: { id: string; children?: any[] }[] }>({
+      initialValues: { menus: [{ id: 'a' }, { id: 'b' }] },
+    })
+    form.registerTree('menus')
+    expect(form.moveTree('menus', [1], [0, 0])).toEqual({ ok: true })
+    expect(form.getValue('menus')).toEqual([{ id: 'a', children: [{ id: 'b' }] }])
+
+    // Also works moving [0] into leaf [1] without a pre-existing children array.
+    const leafForm = createEngine<{ menus: { id: string; children?: any[] }[] }>({
+      initialValues: { menus: [{ id: 'a' }, { id: 'b' }] },
+    })
+    leafForm.registerTree('menus')
+    expect(leafForm.moveTree('menus', [0], [1, 0])).toEqual({ ok: true })
+    expect(leafForm.getValue('menus')).toEqual([{ id: 'b', children: [{ id: 'a' }] }])
+
+    // moveNode on a dev readonly view from form.getValue() succeeds without DataCloneError.
+    const publicForm = createForm({
+      initialValues: { menus: [{ id: 'a', children: [] }, { id: 'b', children: [] }] },
+    })
+    const res = moveNode(publicForm.getValue('menus'), [0], [1])
+    expect(res.ok).toBe(true)
+    expect(res.tree!.map((n: any) => n.id)).toEqual(['b', 'a'])
   })
 })
