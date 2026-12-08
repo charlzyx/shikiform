@@ -79,4 +79,22 @@ describe('array path recheck after a row change', () => {
     expect(form.binding('members.0.phones').errors).toEqual([])
     expect(form.binding('members.1.phones').errors).toEqual(['至少一行'])
   })
+
+  it('clears ancestor externalErrors when editing a nested array while keeping sibling and row errors (#37)', () => {
+    const form = createEngine<{ order: { items: { name: string }[] }; note: string }>({
+      initialValues: { order: { items: [{ name: 'A' }] }, note: '' },
+    })
+    form.setErrors({
+      '': '根服务端错误',
+      order: '订单服务端错误',
+      'order.items': '明细服务端错误',
+      'order.items.0.name': '行内错误',
+      note: '备注错误',
+    })
+    form.pushArray('order.items', { name: 'B' })
+    expect(form.errors.sort((a, b) => a.path.localeCompare(b.path))).toEqual([
+      { path: 'note', messages: ['备注错误'] },
+      { path: 'order.items.0.name', messages: ['行内错误'] },
+    ])
+  })
 })

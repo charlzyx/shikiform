@@ -242,7 +242,7 @@ function editSiblings(
   return next
 }
 
-/** Where each row id sits, using `rowKey` (default `id`). */
+/** Where each row id sits, using `rowKey` (default `id`), or `fallbackId` for id-less object nodes. */
 export function locateIds(
   nodes: unknown,
   root: string,
@@ -250,22 +250,25 @@ export function locateIds(
   rowKey: string,
   prefix: number[] = [],
   out = new Map<string, string>(),
+  fallbackId?: (node: object, pos: Pos) => string | undefined,
 ): Map<string, string> {
   if (!Array.isArray(nodes)) return out
   nodes.forEach((node, i) => {
     const pos = [...prefix, i]
     const path = pathOf(root, pos, childrenKey)
-    const id = node && typeof node === 'object' ? (node as Record<string, unknown>)[rowKey] : undefined
-    if (id != null) out.set(String(id), path)
-    const children = node && typeof node === 'object' ? (node as Record<string, unknown>)[childrenKey] : undefined
-    if (Array.isArray(children)) locateIds(children, root, childrenKey, rowKey, pos, out)
+    const obj = node && typeof node === 'object' ? (node as Record<string, unknown>) : undefined
+    const raw = obj?.[rowKey]
+    const id = raw != null ? String(raw) : obj ? fallbackId?.(obj, pos) : undefined
+    if (id != null) out.set(id, path)
+    const children = obj?.[childrenKey]
+    if (Array.isArray(children)) locateIds(children, root, childrenKey, rowKey, pos, out, fallbackId)
   })
   return out
 }
 
 /**
  * Every node as `{ id, pos, path }`.
- * `id` is `rowKey` when the node has one, otherwise {@link posKey}.
+ * `id` is `rowKey` when the node has one, otherwise `fallbackId` or {@link posKey}.
  * `path` is the index path from {@link pathOf}.
  */
 export function listPositions(
@@ -275,16 +278,18 @@ export function listPositions(
   rowKey: string,
   prefix: number[] = [],
   out: { id: string; pos: number[]; path: string }[] = [],
+  fallbackId?: (node: object, pos: Pos) => string | undefined,
 ): { id: string; pos: number[]; path: string }[] {
   if (!Array.isArray(nodes)) return out
   nodes.forEach((node, i) => {
     const pos = [...prefix, i]
     const path = pathOf(root, pos, childrenKey)
-    const raw = node && typeof node === 'object' ? (node as Record<string, unknown>)[rowKey] : undefined
-    const id = raw == null ? posKey(pos) : String(raw)
+    const obj = node && typeof node === 'object' ? (node as Record<string, unknown>) : undefined
+    const raw = obj?.[rowKey]
+    const id = raw != null ? String(raw) : (obj ? fallbackId?.(obj, pos) : undefined) ?? posKey(pos)
     out.push({ id, pos, path })
-    const children = node && typeof node === 'object' ? (node as Record<string, unknown>)[childrenKey] : undefined
-    if (Array.isArray(children)) listPositions(children, root, childrenKey, rowKey, pos, out)
+    const children = obj?.[childrenKey]
+    if (Array.isArray(children)) listPositions(children, root, childrenKey, rowKey, pos, out, fallbackId)
   })
   return out
 }

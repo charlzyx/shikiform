@@ -75,6 +75,7 @@ export class FormEngine<T = any, TSubmit = T> implements FormInstance<T, TSubmit
     const declarations = (this.declarations = new Declarations(store, notifier, validator, options.fields as Record<string, FieldSpec | undefined>))
     validator.prepare = () => declarations.applyItemTemplates()
     this.arrays = new ArrayOps(store, scheduler, declarations, validator)
+    trees.attach(validator, (node) => this.arrays.objectId(node), (from, to) => this.arrays.carryObject(from, to), (path, before, after) => this.arrays.carryIdentity(path, before, after))
     this.writer = new StateWriter({
       store, notifier, scheduler, validator, declarations, options,
       carryRowIdentity: (path, before, after) => this.arrays.carryIdentity(path, before, after),

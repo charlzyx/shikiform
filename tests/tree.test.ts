@@ -151,4 +151,68 @@ describe('tree move', () => {
     expect(res.ok).toBe(true)
     expect(res.tree!.map((n: any) => n.id)).toEqual(['b', 'a'])
   })
+
+  it('migrates and drops field errors for id-less tree nodes across remove, move, and nested push (#37)', async () => {
+    // Removing the only invalid id-less node unblocks submit.
+    const single = createEngine<{ menus: { name: string; children?: { name: string }[] }[] }>({
+      initialValues: { menus: [{ name: '' }] },
+      fields: { 'menus.*.name': { required: true } },
+    })
+    single.registerTree('menus')
+    await fieldErrorsOf(single.validate())
+    expect(single.canSubmit).toBe(false)
+    single.removeTree('menus', [0])
+    expect(single.errors).toEqual([])
+    expect(single.canSubmit).toBe(true)
+    await expect(single.submit()).resolves.toEqual({ menus: [] })
+
+    // Removing invalid node [0] does not leak its error onto surviving valid node [1] (now [0]).
+    const pair = createEngine<{ menus: { name: string; children?: { name: string }[] }[] }>({
+      initialValues: { menus: [{ name: '' }, { name: 'Valid' }] },
+      fields: { 'menus.*.name': { required: true } },
+    })
+    pair.registerTree('menus')
+    await fieldErrorsOf(pair.validate())
+    pair.removeTree('menus', [0])
+    expect(pair.errors).toEqual([])
+    expect(pair.canSubmit).toBe(true)
+
+    // Moving an id-less node (even after editing one of its cells) keeps its error and touched state.
+    const moved = createEngine<{ menus: { name: string; note: string; children?: { name: string }[] }[] }>({
+      initialValues: { menus: [{ name: '', note: 'a' }, { name: 'Valid', note: 'b' }] },
+      fields: { 'menus.*.name': { required: true } },
+    })
+    moved.registerTree('menus')
+    moved.blur('menus.0.name')
+    moved.setValue('menus.0.note', 'edited')
+    await fieldErrorsOf(moved.validate())
+    expect(moved.binding('menus.0.name').errors).toEqual(['必填'])
+    moved.pushTree('menus', { name: 'child' }, [0])
+    // Pushing a child under id-less parent [0] preserves parent [0]'s error.
+    expect(moved.binding('menus.0.name').errors).toEqual(['必填'])
+    expect(moved.moveTree('menus', [0], [1]).ok).toBe(true)
+    expect(moved.binding('menus.0.name').errors).toEqual([])
+    expect(moved.binding('menus.1.name').errors).toEqual(['必填'])
+    expect(moved.binding('menus.1.name').touched).toBe(true)
+  })
+
+  it('clears tree and ancestor externalErrors and rechecks tree-level own rules on tree edits (#37)', async () => {
+    const form = createEngine<{ group: { menus: { id: string; name: string }[] } }>({
+      initialValues: { group: { menus: [] } },
+      fields: {
+        'group.menus': {
+          rules: { validator: (v: unknown) => (Array.isArray(v) && v.length > 0 ? undefined : '至少一个节点') },
+        },
+      },
+    })
+    form.registerTree('group.menus')
+    await fieldErrorsOf(form.validate())
+    expect(form.binding('group.menus').errors).toEqual(['至少一个节点'])
+
+    form.setErrors({ '': '表单错误', group: '分组错误', 'group.menus': '树服务端错误' })
+    form.pushTree('group.menus', { id: '1', name: 'Home' })
+    await Promise.resolve()
+    expect(form.errors).toEqual([])
+    expect(form.canSubmit).toBe(true)
+  })
 })

@@ -1,10 +1,12 @@
 import { copyData } from '../draft/plain-clone'
+import { peelReadonly } from '../draft/readonly'
 import type { Scheduler } from '../effects/scheduler'
 import { getAt, joinPath, normalizePath, parentPath, setAt } from '../shared/path'
 import type { FieldStore } from '../state/field-store'
 import type { MoveResult } from '../types'
 import type { FormMessages } from '../validation/messages'
-import { movedFieldPaths, priorRowPath, reindexById, type RowTransition } from './migrate'
+import type { Validator } from '../validation/validator'
+import { clearAncestorExternal, movedFieldPaths, priorRowPath, reindexById, type RowTransition } from './migrate'
 import { deleteNode, insertNode, listPositions, locateIds, moveTreeNode, posKey, posOf, pushNode, replaceNode, type Pos } from '../shared/tree-ops'
 
 export interface TreeConfig {
@@ -16,12 +18,54 @@ export interface TreeConfig {
 /** Registered tree roots, `pos` lookup, and `moveTree` with field-model migration. */
 export class TreeOps {
   private trees = new Map<string, TreeConfig>()
+  private ident = new WeakMap<object, string>()
+  private identN = 0
+  private validator?: Validator
+  private sharedNodeId?: (node: object) => string
+  private sharedCarryNode?: (from: object, to: object) => void
+  private carryPath?: (path: string, before: unknown, after: unknown) => void
 
   constructor(
     private readonly store: FieldStore<any>,
     private readonly scheduler: Scheduler,
     private readonly messages?: Partial<FormMessages>,
   ) {}
+
+  attach(
+    validator: Validator,
+    nodeId: (node: object) => string,
+    carryNode: (from: object, to: object) => void,
+    carryPath: (path: string, before: unknown, after: unknown) => void,
+  ): void {
+    this.validator = validator
+    this.sharedNodeId = nodeId
+    this.sharedCarryNode = carryNode
+    this.carryPath = carryPath
+  }
+
+  private nodeFallbackId = (node: object): string => {
+    if (this.sharedNodeId) return `\0${this.sharedNodeId(node)}`
+    if (process.env.NODE_ENV !== 'production') node = peelReadonly(node)
+    let id = this.ident.get(node)
+    if (!id) {
+      id = `treeObj${++this.identN}`
+      this.ident.set(node, id)
+    }
+    return `\0${id}`
+  }
+
+  private carryNode = (from: object, to: object): void => {
+    if (this.sharedCarryNode) {
+      this.sharedCarryNode(from, to)
+      return
+    }
+    if (from === to) return
+    if (process.env.NODE_ENV !== 'production') {
+      from = peelReadonly(from)
+      to = peelReadonly(to)
+    }
+    if (!this.ident.has(to)) this.ident.set(to, this.nodeFallbackId(from).slice(1))
+  }
 
   /** Registered trees, including roots from `options.trees`. */
   entries(): Record<string, { childrenKey: string; rowKey: string }> {
@@ -84,7 +128,7 @@ export class TreeOps {
   move(path: string, from: Pos, to: Pos): MoveResult {
     const cfg = this.config(path)
     const before = this.arrayForEdit(path)
-    const result = moveTreeNode(before, from, to, cfg.childrenKey, cfg.canMove, this.messages)
+    const result = moveTreeNode(before, from, to, cfg.childrenKey, cfg.canMove, this.messages, this.carryNode)
     if (!result.ok || !result.tree) return { ok: false, reason: result.reason }
     this.commit(path, before, result.tree)
     return { ok: true }
@@ -94,7 +138,7 @@ export class TreeOps {
   push(path: string, node: unknown, parentPos?: Pos): void {
     const cfg = this.config(path)
     const before = this.arrayForEdit(path)
-    const next = pushNode(before, copyData(node), parentPos, cfg.childrenKey)
+    const next = pushNode(before, copyData(node), parentPos, cfg.childrenKey, this.carryNode)
     if (next) this.commit(path, before, next)
   }
 
@@ -102,7 +146,7 @@ export class TreeOps {
   insert(path: string, pos: Pos, node: unknown): void {
     const cfg = this.config(path)
     const before = this.arrayForEdit(path)
-    const next = insertNode(before, pos, copyData(node), cfg.childrenKey)
+    const next = insertNode(before, pos, copyData(node), cfg.childrenKey, this.carryNode)
     if (next) this.commit(path, before, next)
   }
 
@@ -110,7 +154,7 @@ export class TreeOps {
   remove(path: string, pos: Pos): void {
     const cfg = this.config(path)
     const before = this.arrayForEdit(path)
-    const next = deleteNode(before, pos, cfg.childrenKey)
+    const next = deleteNode(before, pos, cfg.childrenKey, this.carryNode)
     if (next) this.commit(path, before, next)
   }
 
@@ -118,7 +162,7 @@ export class TreeOps {
   replace(path: string, pos: Pos, node: unknown): void {
     const cfg = this.config(path)
     const before = this.arrayForEdit(path)
-    const next = replaceNode(before, pos, copyData(node), cfg.childrenKey)
+    const next = replaceNode(before, pos, copyData(node), cfg.childrenKey, this.carryNode)
     if (next) this.commit(path, before, next)
   }
 
@@ -136,6 +180,7 @@ export class TreeOps {
     const root = scheduler.writes.values(store.values)
     const after = setAt(root, path, next)
     const transition = this.rowTransition(path, before, next)
+    this.carryPath?.(path, root, after)
     scheduler.writes.stageValue(after, {
       key: `${path}:value`,
       apply: () => {
@@ -148,7 +193,10 @@ export class TreeOps {
   private rowTransition(path: string, before: unknown[], next: unknown[]): RowTransition {
     const { childrenKey, rowKey } = this.config(path)
     let ids: ReturnType<RowTransition> | undefined
-    return () => ids ??= [locateIds(before, path, childrenKey, rowKey), locateIds(next, path, childrenKey, rowKey)]
+    return () => ids ??= [
+      locateIds(before, path, childrenKey, rowKey, [], new Map(), this.nodeFallbackId),
+      locateIds(next, path, childrenKey, rowKey, [], new Map(), this.nodeFallbackId),
+    ]
   }
 
   /** Migrate field models by node id, then notify structure and value readers. */
@@ -165,6 +213,7 @@ export class TreeOps {
     store.onReindexIds?.(oldIds, newIds)
     const previous = store.values
     store.values = after ?? setAt(previous, path, next)
+    this.carryPath?.(path, previous, store.values)
     store.onRestructure?.()
     const commit = scheduler.valueCommit
     if (!commit?.structures.has(path)) {
@@ -172,7 +221,7 @@ export class TreeOps {
       const start = commit ? getAt(commit.before, path) : before
       const end = commit ? getAt(commit.after, path) : next
       const positions = (value: unknown) => new Map(listPositions(
-        Array.isArray(value) ? value : [], path, cfg.childrenKey, cfg.rowKey,
+        Array.isArray(value) ? value : [], path, cfg.childrenKey, cfg.rowKey, [], [], this.nodeFallbackId,
       ).map((node) => [posKey(node.pos), node.id]))
       const beforePos = positions(start)
       const afterPos = positions(end)
@@ -184,7 +233,10 @@ export class TreeOps {
     }
     scheduler.markStructure(path, previous, store.values)
     scheduler.markValueChanged(path, { before: previous, after: store.values, moved })
+    if (this.validator) clearAncestorExternal(store, this.validator, path)
+    const field = store.get(path) ?? (commit ? store.ensure(path) : undefined)
     scheduler.enqueueFromDirty()
     scheduler.flush()
+    if (field && this.validator) this.validator.queueEdit(field, 'own')
   }
 }

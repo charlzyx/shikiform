@@ -1,5 +1,5 @@
 import type { FieldModel } from '../state/field-model'
-import { parentPath } from '../shared/path'
+import { parentPath, selfAndAncestors } from '../shared/path'
 import { indexPaths, locateRowPath, type RowIds } from '../shared/row-paths'
 
 /**
@@ -84,4 +84,17 @@ export function reindexKeyed<M extends { path: string }>(
     models.set(keyOf(move.model), move.model)
   }
   return { dropped, moved }
+}
+
+/** Clear external server errors on `path` and its ancestors without erasing moved row/node errors below `path`. */
+export function clearAncestorExternal(
+  store: { get(path: string): FieldModel | undefined },
+  validator: { setExternalMany(entries: [string, string[]][]): void },
+  path: string,
+): void {
+  const entries: [string, string[]][] = []
+  for (const cursor of selfAndAncestors(path)) {
+    if (store.get(cursor)?.externalErrors.length) entries.push([cursor, []])
+  }
+  if (entries.length) validator.setExternalMany(entries)
 }

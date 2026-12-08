@@ -8,7 +8,7 @@ import { getAt, joinPath, setAt } from '../shared/path'
 import type { FieldStore } from '../state/field-store'
 import type { WriteOp } from '../types'
 import type { Validator } from '../validation/validator'
-import { movedFieldPaths, priorRowPath, reindexById, type RowTransition } from './migrate'
+import { clearAncestorExternal, movedFieldPaths, priorRowPath, reindexById, type RowTransition } from './migrate'
 import { readRowId } from '../shared/tree-ops'
 
 /**
@@ -160,6 +160,22 @@ export class ArrayOps {
     return row && typeof row === 'object' ? this.objectIdentity(row) : named
   }
 
+  /** Stable object identity shared with `TreeOps` for id-less nodes. */
+  objectId(row: object): string {
+    if (process.env.NODE_ENV !== 'production') row = peelReadonly(row)
+    return this.objectIdentity(row)
+  }
+
+  /** Transfer object identity when a shallow copy replaces an ancestor node (`editSiblings`). */
+  carryObject(from: object, to: object): void {
+    if (from === to) return
+    if (process.env.NODE_ENV !== 'production') {
+      from = peelReadonly(from)
+      to = peelReadonly(to)
+    }
+    if (!this.ident.has(to)) this.ident.set(to, this.objectIdentity(from))
+  }
+
   private objectIdentity(row: object): string {
     let id = this.ident.get(row)
     if (!id) {
@@ -240,6 +256,8 @@ export class ArrayOps {
     scheduler.markStructure(path, previous, store.values)
     scheduler.markValueChanged(path, { before: previous, after: store.values, moved })
     this.declarations.applyItemTemplates()
+    // Clear external errors on this path and its ancestors; row-level errors stay with their rows.
+    clearAncestorExternal(store, this.validator, path)
     // A later operation in this batch can install the array's first rule on this model.
     const field = store.get(path) ?? (commit ? store.ensure(path) : undefined)
     scheduler.enqueueFromDirty()
