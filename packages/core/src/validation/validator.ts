@@ -77,9 +77,7 @@ export class Validator {
     return err instanceof Error && err.message ? err.message : this.message('fallback', { path, value, error: err })
   }
 
-  private get store() {
-    return this.deps.store
-  }
+  private get store() { return this.deps.store }
 
   /** Messages for every field that still validates (`visible && !disabled && !readOnly`). */
   errors(): FieldError[] {
@@ -100,14 +98,8 @@ export class Validator {
     return true
   }
 
-  /** A flag changed. See {@link noteFlagChange}. */
-  noteFlags(path: string, names: readonly FlagName[]): void {
-    noteFlagChange(this as unknown as InactiveHost, path, names)
-  }
-
-  triggersFor(path: string): ValidateTrigger[] {
-    return this.store.get(path)?.triggers ?? this.deps.options.validateTrigger ?? ['onBlur', 'onSubmit']
-  }
+  noteFlags(path: string, names: readonly FlagName[]): void { noteFlagChange(this as unknown as InactiveHost, path, names) }
+  triggersFor(path: string): ValidateTrigger[] { return this.store.get(path)?.triggers ?? this.deps.options.validateTrigger ?? ['onBlur', 'onSubmit'] }
 
   async validate(path?: ValidateScope): Promise<FieldError[]> {
     const scope = typeof path === 'string' ? normalizePath(path) : path?.map(normalizePath)
@@ -483,6 +475,13 @@ export class Validator {
   async waitAsync(signal?: AbortSignal): Promise<void> {
     this.attempts.clearUnder()
     await this.waitInflight(signal)
+  }
+
+  /** Cancel pending debounce timers and abort all in-flight field validations on unmount. */
+  dispose(): void {
+    this.attempts.clearUnder()
+    for (const field of this.store.fields.values()) this.discardInflight(field)
+    if (this.store.validating) this.store.validating = false
   }
 
   /** Ignore an in-flight field validator. A late `apply` sees the bumped sequence and does not write. */

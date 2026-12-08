@@ -238,4 +238,74 @@ describe('core reactivity, scheduling, and lifecycle regressions', () => {
       expect(seen).toEqual([22])
     })
   })
+
+  describe('#28: dispose() cancels asyncDebounceMs timers and aborts in-flight validations', () => {
+    it('cancels pending asyncDebounceMs validation timer on useForm unmount', async () => {
+      vi.useFakeTimers()
+      let calls = 0
+      let form!: FormInstance<{ name: string }>
+
+      function App() {
+        form = useForm({
+          initialValues: { name: '' },
+          asyncDebounceMs: 100,
+          validateTrigger: ['onChange'],
+          fields: {
+            name: {
+              rules: {
+                validator: async () => {
+                  calls++
+                  return true
+                },
+              },
+            },
+          },
+        })
+        return (
+          <Form form={form}>
+            <Field name="name" component={[Input]} />
+          </Form>
+        )
+      }
+
+      const view = render(<App />)
+      act(() => form.setValue('name', 'hello'))
+      view.unmount()
+      await act(async () => { vi.advanceTimersByTime(150) })
+      expect(calls).toBe(0)
+    })
+
+    it('aborts in-flight async validator signal on useForm unmount', () => {
+      let aborted = false
+      let form!: FormInstance<{ name: string }>
+
+      function App() {
+        form = useForm({
+          initialValues: { name: '' },
+          validateTrigger: ['onChange'],
+          fields: {
+            name: {
+              rules: {
+                validator: async (_v, ctx) => {
+                  ctx.signal?.addEventListener('abort', () => { aborted = true })
+                  return new Promise(() => {})
+                },
+              },
+            },
+          },
+        })
+        return (
+          <Form form={form}>
+            <Field name="name" component={[Input]} />
+          </Form>
+        )
+      }
+
+      const view = render(<App />)
+      act(() => form.setValue('name', 'world'))
+      expect(aborted).toBe(false)
+      view.unmount()
+      expect(aborted).toBe(true)
+    })
+  })
 })
