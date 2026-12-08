@@ -25,9 +25,12 @@ export type DraftWriteKind = 'set' | 'mutate' | 'delete'
 
 import { arrayIndex, hasArrayIndex, writeArrayIndex } from '../shared/dense-array'
 import { isDraftActive, type DraftScope } from './host'
+import { peelReadonly } from './readonly'
 
 /** Methods that edit an array in place. `bind`ing them to the stored array would skip `write`. */
 const ARRAY_MUTATORS = new Set(['copyWithin', 'fill', 'pop', 'push', 'reverse', 'shift', 'sort', 'splice', 'unshift'])
+/** Lookup methods compare by identity; unwrap draft/readonly proxies so stored objects match. */
+const ARRAY_LOCATORS = new Set(['indexOf', 'includes', 'lastIndexOf'])
 /** These return the array itself. Hand back the proxy so a chain (`sort().push(1)`) stays write-tracked. */
 const RETURNS_PROXY = new Set(['copyWithin', 'fill', 'reverse', 'sort'])
 
@@ -159,12 +162,28 @@ export function createPatchDraft(
             if (!isDraftActive(scope)) return RETURNS_PROXY.has(prop) ? proxy : undefined
             // Re-read at call time so `push(a); push(b)` and a saved method both see earlier writes this pass.
             const live = current()
+            if (ARRAY_LOCATORS.has(prop)) {
+          return (search: unknown, ...rest: unknown[]) => {
+            const live = current()
+            const raw = peelLookupTarget(search)
             const method = (Array.prototype as unknown as Record<string, (this: unknown, ...a: unknown[]) => unknown>)[prop]!
+            return Reflect.apply(method, live, [raw, ...rest])
+          }
+        }
+        const method = (Array.prototype as unknown as Record<string, (this: unknown, ...a: unknown[]) => unknown>)[prop]!
             if (!Array.isArray(live)) return method.apply(live, args.map((arg) => unwrapDraft(arg)))
             const copy = live.slice()
             const ret = method.apply(copy, args.map((arg) => unwrapDraft(arg)))
             write(keys, copy, 'mutate')
             return RETURNS_PROXY.has(prop) ? proxy : ret
+          }
+        }
+        if (ARRAY_LOCATORS.has(prop)) {
+          return (search: unknown, ...rest: unknown[]) => {
+            const live = current()
+            const raw = peelLookupTarget(search)
+            const method = (Array.prototype as unknown as Record<string, (this: unknown, ...a: unknown[]) => unknown>)[prop]!
+            return Reflect.apply(method, live, [raw, ...rest])
           }
         }
         const method = (Array.prototype as unknown as Record<string, (this: unknown, ...a: unknown[]) => unknown>)[prop]
@@ -226,4 +245,11 @@ export function createPatchDraft(
   })
   draftRaw.set(proxy, current)
   return proxy
+}
+
+function peelLookupTarget(value: unknown): unknown {
+  if (value === null || typeof value !== 'object') return value
+  const read = draftRaw.get(value)
+  const raw = read ? read() : value
+  return process.env.NODE_ENV !== 'production' ? peelReadonly(raw) : raw
 }

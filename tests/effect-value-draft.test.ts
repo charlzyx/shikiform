@@ -387,3 +387,63 @@ describe('scalars and read-only state', () => {
     expect(form.binding('count').errors).toEqual([])
   })
 })
+
+describe('array draft lookup methods (#35)', () => {
+  it('indexOf, includes, and lastIndexOf match draft elements, readonly views, and raw objects', () => {
+    const form = createEngine({
+      initialValues: {
+        items: [
+          { id: 'a', name: 'First' },
+          { id: 'b', name: 'Second' },
+          { id: 'c', name: 'Third' },
+        ],
+      },
+    })
+    const externalFirst = form.getValue('items')[0]!
+    let foundIdx = -1
+    let foundInc = false
+    let foundLast = -1
+    let externalIdx = -1
+    let fromIdx = -1
+
+    form.batch((d) => {
+      const rows = d.items.$value
+      const target = rows.find((r) => r.id === 'a')!
+      foundIdx = rows.indexOf(target)
+      foundInc = rows.includes(target)
+      foundLast = rows.lastIndexOf(target)
+      externalIdx = rows.indexOf(externalFirst)
+      fromIdx = rows.indexOf(target, 1)
+      rows.splice(foundIdx, 1)
+    })
+
+    expect(foundIdx).toBe(0)
+    expect(foundInc).toBe(true)
+    expect(foundLast).toBe(0)
+    expect(externalIdx).toBe(0)
+    expect(fromIdx).toBe(-1)
+    expect(form.getValue('items').map((r) => r.id)).toEqual(['b', 'c'])
+  })
+
+  it('matches object elements on $enum and $componentProps array drafts', () => {
+    const form = createEngine({
+      initialValues: { city: '' },
+      fields: {
+        city: {
+          enum: [{ label: 'A', value: 'a' }, { label: 'B', value: 'b' }],
+          componentProps: { items: [{ key: 1 }, { key: 2 }] },
+        },
+      },
+    })
+    let enumIdx = -1
+    let propInc = false
+    form.batch((d) => {
+      const opts = d.city.$enum
+      enumIdx = opts.indexOf(opts[1]!)
+      const items = d.city.$componentProps.items as { key: number }[]
+      propInc = items.includes(items.find((item) => item.key === 2)!)
+    })
+    expect(enumIdx).toBe(1)
+    expect(propInc).toBe(true)
+  })
+})
