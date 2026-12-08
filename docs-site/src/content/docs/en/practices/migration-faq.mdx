@@ -1,7 +1,21 @@
 ---
 title: "Migration and FAQ"
-description: "Map older display settings, Formily reactions and React Hook Form APIs to ShikiForm."
+description: "0.9.0 upgrade guide, Formily / React Hook Form equivalents, and common questions."
 ---
+
+## Upgrading from 0.8.x to 0.9.0
+
+0.9.0 removes the unsupported React internal subpath, replaces Ant Design-specific naming in the headless API with neutral names, and unifies tree move coordinates:
+
+| 0.8.x | 0.9.0 |
+|---|---|
+| `import … from '@shikiform/react/internal'` | Subpath removed; `DragProps` is promoted to `@shikiform/react`, other internal symbols are no longer exported |
+| `ENUM_COLORS.processing` / `error` / `warning` / `default` | Neutral semantic colors: `info` (`'blue'`), `danger` (`'red'`), `warning` (`'yellow'`), `neutral` (`'gray'`); `volcano`, `magenta`, `gold`, and `lime` removed (custom color strings still pass through) |
+| `TableDensity`: `'large'` / `'middle'` / `'small'` | Neutral density names: `'comfortable'` / `'standard'` (default) / `'compact'` (`FormMessages.density` updated to match) |
+| `type TableSorterLike` | Renamed to `SortChangeLike` (same `{ columnKey?, field?, order? }` shape) |
+| `moveNode` / `useTreeField().move(from, to)` mixed post-removal parent index | Both `from` and `to` use **current tree coordinates** (`to.slice(0, -1)` targets the current parent before removal; e.g. on `[A, B, C]`, `move([0], [1, 0])` moves into `B`, `move([0], [2, 0])` moves into `C`; moving into childless leaf parents now creates `children`) |
+| Installing `@shikiform/core` separately for `snapshot` / `toRaw` / `pathOf` | `@shikiform/react` now re-exports `snapshot`, `toRaw`, `pathOf`, `posOf`, `moveNode`, `comboMatch`, `comboOptions`, plus `ComboOption`, `ComboRow`, and `TreeMoveResult` |
+| `@shikiform/react` required `react-dom` peer dependency | `react-dom` removed from `peerDependencies` (only `react` is required); both packages declare `engines.node >= 18` |
 
 ## Migrate display and pattern settings
 

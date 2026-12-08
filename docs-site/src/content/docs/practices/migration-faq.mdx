@@ -1,7 +1,21 @@
 ---
 title: 迁移与 FAQ
-description: 从 Formily / react-hook-form 迁移对照，以及计算字段、隐藏与提交、omit 与自定义控件等常见问答。
+description: 0.9.0 迁移对照、从 Formily / react-hook-form 迁移，以及计算字段、隐藏与提交、omit 与自定义控件等常见问答。
 ---
+
+## 从 0.8.x 升级到 0.9.0
+
+0.9.0 清理了未公开承诺的内部子路径、移除了 Headless API 中的 Ant Design 残留命名，并统一了树节点移动的坐标语义：
+
+| 0.8.x 写法 | 0.9.0 写法 |
+|---|---|
+| `import … from '@shikiform/react/internal'` | 已删除子路径；`DragProps` 类型已提升至 `@shikiform/react` 公开导出，其余内部符号不再对外暴露 |
+| `ENUM_COLORS.processing` / `error` / `warning` / `default` | 改为中性语义色：`info`（`'blue'`）、`danger`（`'red'`）、`warning`（`'yellow'`）、`neutral`（`'gray'`）；移除了 `volcano`/`magenta`/`gold`/`lime`，自定义颜色字符串仍原样透传 |
+| `TableDensity`：`'large'` / `'middle'` / `'small'` | 改为中性密度值：`'comfortable'` / `'standard'`（默认）/ `'compact'`（`FormMessages.density` 同步） |
+| `type TableSorterLike` | 重命名为 `SortChangeLike`（字段 `{ columnKey?, field?, order? }` 不变） |
+| `moveNode` / `useTreeField().move(from, to)` 混用移动后父坐标 | `from` 与 `to` 统一为**当前树坐标**（`to.slice(0, -1)` 指向当前树目标父节点，前置移除偏移自动扣减；如 `[A, B, C]` 移入 `B` 传 `move([0], [1, 0])`，移入 `C` 传 `move([0], [2, 0])`；支持移入无 `children` 的叶子父节点） |
+| 为使用 `snapshot` / `toRaw` / `pathOf` 单独安装 `@shikiform/core` | `@shikiform/react` 已直接重导出 `snapshot`、`toRaw`、`pathOf`、`posOf`、`moveNode`、`comboMatch`、`comboOptions` 及 `ComboOption` / `ComboRow` / `TreeMoveResult` |
+| `@shikiform/react` 要求 `peerDependencies.react-dom` | 已移除 `react-dom` peer 依赖（仅需 `react`）；两包声明 `engines.node >= 18` |
 
 ## 从 display / pattern 迁到四个布尔
 
