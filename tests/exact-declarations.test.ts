@@ -131,4 +131,33 @@ describe('exact declarations stay on their path on move / swap / insert', () => 
       menus: [{ id: 'm2', children: [] }, { id: 'm1', name: 'one', children: [] }],
     })
   })
+
+  it('exact tuple component/decorator props win over wildcard template props (#39)', () => {
+    const Input = () => null
+    const FormItem = () => null
+    const form = createEngine({
+      initialValues: { rows: [{ id: 'a', name: '' }, { id: 'b', name: '' }] },
+      fields: {
+        'rows.0.name': {
+          component: [Input, { placeholder: 'First row only' }],
+          decorator: [FormItem, { label: 'First label' }],
+        },
+        'rows.*.name': {
+          component: [Input, { placeholder: 'Template default' }],
+          decorator: [FormItem, { label: 'Template label' }],
+        },
+      },
+    })
+    expect(form.binding('rows.0.name').componentProps).toEqual({ placeholder: 'First row only' })
+    expect(form.binding('rows.0.name').decoratorProps).toEqual({ label: 'First label' })
+    expect(form.binding('rows.1.name').componentProps).toEqual({ placeholder: 'Template default' })
+    expect(form.binding('rows.1.name').decoratorProps).toEqual({ label: 'Template label' })
+
+    // Moving row 0 off index 0 strips exact tuple props from it and re-applies them to the new row at index 0.
+    form.moveArray('rows', 0, 1)
+    expect(form.binding('rows.0.name').componentProps).toEqual({ placeholder: 'First row only' })
+    expect(form.binding('rows.0.name').decoratorProps).toEqual({ label: 'First label' })
+    expect(form.binding('rows.1.name').componentProps).toEqual({ placeholder: 'Template default' })
+    expect(form.binding('rows.1.name').decoratorProps).toEqual({ label: 'Template label' })
+  })
 })

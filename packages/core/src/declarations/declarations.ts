@@ -237,10 +237,13 @@ export class Declarations {
     const ui = normalizeUiSpec(spec, `fields['${field.path}']`)
     const keys = Object.keys(ui) as (keyof typeof ui)[]
     if (!keys.length) return
+    const exactUi = mode === 'template' && field.declaration
+      ? normalizeUiSpec(field.declaration, `fields['${field.path}']`)
+      : undefined
     const next = { ...field.uiDeclared }
     let changed = false
     for (const key of keys) {
-      if (mode === 'template' && field.declaration?.[key] !== undefined) continue
+      if (exactUi?.[key] !== undefined) continue
       if (shallowSame(next[key], ui[key])) continue
       next[key] = ui[key]
       changed = true
