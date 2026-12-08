@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
-import { act, cleanup, render, renderHook, screen, waitFor } from '@testing-library/react'
-import { useEffect } from 'react'
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
+import { useEffect, useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Field, Form } from '@shikiform/react'
+import { createForm, Field, Form, useWatch } from '@shikiform/react'
 import { engineOf } from '../packages/core/src/engine/create'
 import { Input } from './fixtures/native-kit'
 import { useQueryTable, type QueryHookArgs, type QueryRequestArgs } from '@shikiform/react'
@@ -252,3 +252,68 @@ function useEffectOnce(fn: () => void) {
     fn()
   }, [fn])
 }
+
+describe('useQueryTable initialization without render-phase writes', () => {
+  it('starts clean (edited=false, dirty=false) when creating its own form', async () => {
+    const hook = renderHook(() =>
+      useQueryTable({
+        initialValues: { keyword: '' } as { keyword: string; page?: number; pageSize?: number; selectedKeys?: string[] },
+        request: async () => ({ data: [], total: 0 }),
+      }),
+    )
+    expect(hook.result.current.page).toBe(1)
+    expect(hook.result.current.pageSize).toBe(10)
+    expect(hook.result.current.selectedKeys).toEqual([])
+    expect(hook.result.current.form.edited).toBe(false)
+    expect(hook.result.current.form.dirty).toBe(false)
+    await waitFor(() => expect(hook.result.current.fetching).toBe(false))
+  })
+
+  it('does not write to an external form during render or trigger cross-component render errors', async () => {
+    const errors: string[] = []
+    const spy = vi.spyOn(console, 'error').mockImplementation((...args) => {
+      errors.push(args.join(' '))
+    })
+    try {
+      const externalForm = createForm<{ keyword: string; page?: number; pageSize?: number; selectedKeys?: string[] }>({
+        initialValues: { keyword: '' },
+      })
+
+      function Watcher() {
+        const page = useWatch(externalForm, (d) => d.page.$value)
+        return <span data-testid="watched-page">{String(page)}</span>
+      }
+
+      function TablePart() {
+        const table = useQueryTable({
+          form: externalForm,
+          request: async () => ({ data: [], total: 0 }),
+        })
+        return <span data-testid="table-page">{table.page}</span>
+      }
+
+      function App() {
+        const [showTable, setShowTable] = useState(false)
+        return (
+          <div>
+            <Watcher />
+            <button onClick={() => setShowTable(true)}>mount</button>
+            {showTable && <TablePart />}
+          </div>
+        )
+      }
+
+      const view = render(<App />)
+      expect(view.getByTestId('watched-page').textContent).toBe('undefined')
+      fireEvent.click(view.getByText('mount'))
+
+      await waitFor(() => expect(view.getByTestId('watched-page').textContent).toBe('1'))
+      expect(view.getByTestId('table-page').textContent).toBe('1')
+      expect(externalForm.edited).toBe(false)
+      expect(externalForm.dirty).toBe(false)
+      expect(errors.find((msg) => msg.includes('Cannot update a component'))).toBeUndefined()
+    } finally {
+      spy.mockRestore()
+    }
+  })
+})

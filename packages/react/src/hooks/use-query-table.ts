@@ -1,8 +1,9 @@
-import { engineOf } from '@shikiform/core/internal'
-import { setAt } from '@shikiform/core/internal'
+import { engineOf, getAt, setAt } from '@shikiform/core/internal'
 import type { EffectDef, FieldPath, FormInstance, FormOptions, PathValue } from '@shikiform/core/internal'
-import { safeClone, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from '../compat/react-compat'
+import { safeClone, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from '../compat/react-compat'
 import { useForm } from './use-form'
+
+const useCommitEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect
 
 /**
  * Arguments passed to {@link UseQueryTableOptions.request}.
@@ -208,32 +209,66 @@ export function useQueryTable<TValues, TParams = TValues, TRow = unknown, TExtra
     const call = useQueryTable as (options: UseQueryTableOptions<any, any, any, any>) => QueryTableApi<any, any, any, any>
     return (next: UseQueryTableOptions<any, any, any, any>) => call(next)
   }
-  // Always one useForm, including when `form` is passed (`undefined` is an empty form, same hooks as `{}`).
-  const created = useForm<TValues>(
-    options.form
-      ? undefined
-      : { initialValues: options.initialValues, effects: options.effects, fields: options.fields },
-  )
-  const form = engineOf(options.form ?? created)
   const mode = options.mode ?? 'server'
   const pagePath = String(options.page ?? 'page')
   const sizePath = String(options.pageSize ?? 'pageSize')
   const selectedPath = String(options.selectedKeys ?? 'selectedKeys')
   const sizeDefault = options.defaultPageSize ?? 10
 
-  const ready = useRef(false)
-  if (!ready.current) {
-    ready.current = true
+  // Always one useForm, including when `form` is passed (`undefined` is an empty form, same hooks as `{}`).
+  // For a self-created form, merge default page/pageSize/selectedKeys and omit rules into initial options
+  // instead of mutating the form during render.
+  let ownOptions: FormOptions<TValues> | undefined
+  if (!options.form) {
+    let initialValues = (options.initialValues ?? {}) as TValues
+    if (getAt(initialValues, pagePath) == null) initialValues = setAt(initialValues, pagePath, 1) as TValues
+    if (getAt(initialValues, sizePath) == null) initialValues = setAt(initialValues, sizePath, sizeDefault) as TValues
+    if (getAt(initialValues, selectedPath) == null) initialValues = setAt(initialValues, selectedPath, []) as TValues
+    const fields: Record<string, any> = { ...(options.fields as Record<string, any> | undefined) }
+    if (mode === 'client') {
+      fields[pagePath] = { ...fields[pagePath], omit: true }
+      fields[sizePath] = { ...fields[sizePath], omit: true }
+    }
+    fields[selectedPath] = { ...fields[selectedPath], omit: true }
+    ownOptions = {
+      initialValues,
+      effects: options.effects,
+      fields: fields as FormOptions<TValues>['fields'],
+    }
+  }
+  const created = useForm<TValues>(ownOptions)
+  const form = engineOf(options.form ?? created)
+  const externalForm = options.form
+
+  useCommitEffect(() => {
     // Submit only. A caller's `visible` / `omit` on these paths stays; server mode does not write them.
     if (mode === 'client') {
       form.registerField(pagePath, { omit: true })
       form.registerField(sizePath, { omit: true })
     }
+    if (!externalForm) return
     form.registerField(selectedPath, { omit: true })
-    if (form.getValue(pagePath as never) == null) form.setValue(pagePath as never, 1 as never)
-    if (form.getValue(sizePath as never) == null) form.setValue(sizePath as never, sizeDefault as never)
-    if (form.getValue(selectedPath as never) == null) form.setValue(selectedPath as never, [] as never)
-  }
+    const missingPage = form.getValue(pagePath as never) == null
+    const missingSize = form.getValue(sizePath as never) == null
+    const missingSelected = form.getValue(selectedPath as never) == null
+    if (!missingPage && !missingSize && !missingSelected) return
+    let nextInitial = form.initial
+    form.batch(() => {
+      if (missingPage) {
+        form.query(pagePath).$value = 1
+        if (getAt(nextInitial, pagePath) == null) nextInitial = setAt(nextInitial, pagePath, 1)
+      }
+      if (missingSize) {
+        form.query(sizePath).$value = sizeDefault
+        if (getAt(nextInitial, sizePath) == null) nextInitial = setAt(nextInitial, sizePath, sizeDefault)
+      }
+      if (missingSelected) {
+        form.query(selectedPath).$value = []
+        if (getAt(nextInitial, selectedPath) == null) nextInitial = setAt(nextInitial, selectedPath, [])
+      }
+    })
+    if (nextInitial !== form.initial) form.setInitialValues(nextInitial)
+  }, [externalForm, form, mode, pagePath, sizePath, selectedPath, sizeDefault])
 
   const subscribeMeta = useCallback(
     (onStoreChange: () => void) => {
