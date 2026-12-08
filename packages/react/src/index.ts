@@ -32,6 +32,7 @@ export { UI } from './components/ui'
 export type { UIProps, UiBinding } from './components/ui'
 export { useArrayField } from './hooks/use-array'
 export type { ArrayHandle, ArrayKey } from './hooks/use-array'
+export type { DragProps } from './hooks/drag'
 export type { ArrayErrors } from './hooks/use-structure'
 export { useIndex, useRecord } from './hooks/use-row'
 export { useField } from './hooks/use-field'
@@ -77,8 +78,10 @@ export type {
   ColumnSettingsApi,
   TableDensity,
 } from './hooks/use-column-settings'
-export { createForm, defineEffects, enUS, getDefaultMessages, isFieldErrors, setDefaultMessages, zhCN, ENUM_COLORS, enumItems, EnumSource, ShikiConflictError, ShikiCycleError, ShikiUsageError, SubmitSupersededError, SubmitUnstableError } from '@shikiform/core'
+export { comboMatch, comboOptions, createForm, defineEffects, enUS, getDefaultMessages, isFieldErrors, moveNode, pathOf, posOf, setDefaultMessages, snapshot, toRaw, zhCN, ENUM_COLORS, enumItems, EnumSource, ShikiConflictError, ShikiCycleError, ShikiUsageError, SubmitSupersededError, SubmitUnstableError } from '@shikiform/core'
 export type {
+  ComboOption,
+  ComboRow,
   EnumDisplayItem,
   EnumItemsOptions,
   FormMessageKey,
@@ -116,6 +119,7 @@ export type {
   FormInstance,
   MoveResult,
   Pos,
+  TreeMoveResult,
   Rule,
   RulesInput,
   ValidateCtx,

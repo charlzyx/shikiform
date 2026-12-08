@@ -21,6 +21,8 @@ export interface EnumConfig<P> {
   staleTime?: number
 }
 
+const ENUM_SOURCE = Symbol.for('shikiform.enumSource')
+
 /**
  * Static list or async loader.
  * `EnumSource.from(list)` and `EnumSource.from(async (params, ctx) => list, config)` are both valid.
@@ -104,6 +106,8 @@ export class EnumSource<P = unknown> {
   }
 }
 
+Object.defineProperty(EnumSource.prototype, ENUM_SOURCE, { value: true })
+
 /** What `$enum = source.with(params)` stores. Not a list of options — the engine loads those. */
 export interface EnumBinding<P = unknown> {
   kind: 'enum'
@@ -116,9 +120,9 @@ export function isEnumBinding(value: unknown): value is EnumBinding {
   return !!value && typeof value === 'object' && (value as EnumBinding).kind === 'enum'
 }
 
-/** True when `value` is an `EnumSource` instance (e.g. `EnumSource.from(async () => ...)`). */
+/** True when `value` is an `EnumSource` instance (e.g. `EnumSource.from(async () => ...)`), including across dual package instances. */
 export function isEnumSource(value: unknown): value is EnumSource<any> {
-  return value instanceof EnumSource
+  return value instanceof EnumSource || (!!value && typeof value === 'object' && (value as Record<symbol, unknown>)[ENUM_SOURCE] === true)
 }
 
 /** Normalize an `EnumBinding` or a zero-arg `EnumSource` into an `EnumBinding`. */

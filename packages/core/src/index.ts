@@ -8,6 +8,7 @@
 export { createForm } from './engine/create'
 export { defineEffects } from './effects/define-effects'
 export { comboMatch, comboOptions } from './enum/combo'
+export type { ComboOption, ComboRow } from './enum/combo'
 export { EnumSource } from './enum/enum-source'
 export type { EnumBinding, EnumConfig, EnumLoadContext, EnumOption } from './enum/enum-source'
 export { ENUM_COLORS, enumItems } from './enum/enum-pretty'

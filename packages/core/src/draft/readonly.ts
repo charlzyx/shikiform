@@ -18,10 +18,24 @@ import { hasOwn } from '../shared/has-own'
  * Views are not structured-cloneable. `toRaw(value)` is the stored object; `structuredClone(toRaw(value))` is a plain copy.
  */
 
+const RAW_TARGET = Symbol.for('shikiform.readonly.target')
+const VIEWS_CREATED = Symbol.for('shikiform.readonly.created')
 const TARGETS = new WeakMap<object, object>()
 const VIEWS = new WeakMap<object, object>()
 let viewsCreated = false
 let viewsAllocated = 0
+
+function anyViewsCreated(): boolean {
+  return viewsCreated || Boolean((globalThis as Record<symbol, unknown>)[VIEWS_CREATED])
+}
+
+function readRawTarget(value: object): object | undefined {
+  const local = TARGETS.get(value)
+  if (local) return local
+  if (!anyViewsCreated()) return undefined
+  const cross = (value as Record<symbol, unknown>)[RAW_TARGET]
+  return cross && typeof cross === 'object' ? (cross as object) : undefined
+}
 
 /** How many read-only views have been created. Tests use this to check that repeated reads do not allocate. */
 export function readonlyViewCount(): number {
@@ -62,8 +76,8 @@ export function readonlyValue<V>(value: V, path: string): V {
   if (!isGuardable(value)) return value
   const cached = VIEWS.get(value)
   if (cached) return cached as V
-  // A view handed back to a read (round trip that skipped unwrap) is already guarded.
-  if (TARGETS.has(value)) return value
+  // A view handed back to a read (round trip that skipped unwrap, or from another @shikiform/core instance) is already guarded.
+  if (readRawTarget(value)) return value
   const at = (prop: PropertyKey) => childPath(path, prop)
   // One trio per array view, so `rows.indexOf` does not allocate on every read.
   const locate = Array.isArray(value) ? locateMethods(value) : undefined
@@ -71,6 +85,7 @@ export function readonlyValue<V>(value: V, path: string): V {
   let view!: object
   view = new Proxy(value, {
     get(target, prop, receiver) {
+      if (prop === RAW_TARGET) return target
       if ((prop === '__proto__' || prop === 'constructor') && !hasOwn(target, prop)) {
         return Reflect.get(target, prop, target)
       }
@@ -113,6 +128,7 @@ export function readonlyValue<V>(value: V, path: string): V {
     },
   })
   viewsCreated = true
+  ;(globalThis as Record<symbol, unknown>)[VIEWS_CREATED] = true
   viewsAllocated += 1
   TARGETS.set(view, value)
   VIEWS.set(value, view)
@@ -240,19 +256,19 @@ export function toRaw<V>(value: V): V {
 
 /** The store object behind a read-only view, or `value` when it is not a view. Does not walk children. */
 export function peelReadonly<V>(value: V): V {
-  if (!viewsCreated || value == null || typeof value !== 'object') return value
-  return (TARGETS.get(value) as V) ?? value
+  if (value == null || typeof value !== 'object') return value
+  return (readRawTarget(value) as V) ?? value
 }
 
 /** Plain data for a value that may contain read-only views. Returns `value` itself when it holds none. */
 export function unwrapReadonly<V>(value: V): V {
-  if (!viewsCreated || value == null || typeof value !== 'object') return value
+  if (!anyViewsCreated() || value == null || typeof value !== 'object') return value
   return unwrap(value, new WeakMap()) as V
 }
 
 function unwrap(value: unknown, seen: WeakMap<object, object>): unknown {
   if (value == null || typeof value !== 'object') return value
-  const target = TARGETS.get(value)
+  const target = readRawTarget(value)
   if (target) return target
   const visited = seen.get(value)
   if (visited) return visited

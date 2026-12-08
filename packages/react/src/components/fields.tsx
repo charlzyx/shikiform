@@ -82,7 +82,10 @@ export function runSubmit<T, TSubmit = T>(form: FormInstance<T, TSubmit>, handle
         return
       }
       // Replaced by a later submit: that call reports the outcome. SubmitUnstableError falls through.
-      if (error instanceof SubmitSupersededError) return
+      if (
+        error instanceof SubmitSupersededError ||
+        (!!error && typeof error === 'object' && (error as { code?: unknown }).code === 'superseded')
+      ) return
       if (handlers.onSubmitError) handlers.onSubmitError(error)
       else console.error('[shikiform] onSubmit failed', error)
     },
