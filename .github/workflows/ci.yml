@@ -31,8 +31,22 @@ jobs:
       - run: npm run check
       - run: npm run check:api
       - run: npm test
-      - name: Vitest (NODE_ENV=production)
-        run: npm test
+      # React 19 production 产物移除 React.act（无法跑 RTL .tsx），另有 10 份单测专测开发期 ShikiUsageError/ShikiConflictError 抛错；
+      # 其余全部核心单测在真实 NODE_ENV=production 进程下跑通。
+      - name: Vitest core suites (NODE_ENV=production)
+        run: >-
+          npx vitest run
+          --exclude 'tests/**/*.test.tsx'
+          --exclude 'tests/dev-guards.test.ts'
+          --exclude 'tests/disabled-pattern.test.ts'
+          --exclude 'tests/each-handle.test.ts'
+          --exclude 'tests/effect-value-draft.test.ts'
+          --exclude 'tests/effect-write-combinations.test.ts'
+          --exclude 'tests/effects-robustness.test.ts'
+          --exclude 'tests/qa/core-engine/draft-paths.test.ts'
+          --exclude 'tests/qa/core-engine/effects.test.ts'
+          --exclude 'tests/reaction.test.ts'
+          --exclude 'tests/ui-nodes.test.ts'
         env:
           NODE_ENV: production
       # 免构建预检；lint 的 internal-link 规则要 astro build 写出的 .nimbus/routes.json，放在 e2e 的构建之后。
