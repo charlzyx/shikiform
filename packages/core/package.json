@@ -3,6 +3,27 @@
   "version": "0.8.2",
   "license": "MIT",
   "description": "ShikiForm engine: values, draft effects, validation, and tree moves. No React.",
+  "homepage": "https://shikiform.pages.dev",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/charlzyx/shikiform.git",
+    "directory": "packages/core"
+  },
+  "bugs": {
+    "url": "https://github.com/charlzyx/shikiform/issues"
+  },
+  "keywords": [
+    "form",
+    "headless",
+    "typescript",
+    "validation",
+    "standard-schema",
+    "reactive",
+    "shikiform"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
   "type": "module",
   "sideEffects": false,
   "files": [

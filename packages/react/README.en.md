@@ -8,4 +8,6 @@ Headless React bindings and pro hooks (query tables, shadow forms, editable arra
 npm i @shikiform/react
 ```
 
-Peer dependencies: `react` and `react-dom` (`^16.8.0 || ^17 || ^18 || ^19`).
+Peer dependency: `react` (`^16.8.0 || ^17 || ^18 || ^19`).
+
+Docs: <https://shikiform.pages.dev>

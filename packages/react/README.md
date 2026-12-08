@@ -8,4 +8,6 @@ ShikiForm 的无 UI React 绑定与业务 Hooks（查询列表、草稿表单、
 npm i @shikiform/react
 ```
 
-需要项目安装 `react` 和 `react-dom`（`^16.8.0 || ^17 || ^18 || ^19`）。
+需要项目安装 `react`（`^16.8.0 || ^17 || ^18 || ^19`）。
+
+文档：<https://shikiform.pages.dev>

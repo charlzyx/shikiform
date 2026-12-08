@@ -80,12 +80,26 @@ it('QA-9 both packages publish dual ESM/CJS exports and @shikiform/react support
       main?: string
       module?: string
       types?: string
+      homepage?: string
+      repository?: { type?: string; url?: string; directory?: string }
+      bugs?: { url?: string }
+      keywords?: string[]
+      engines?: { node?: string }
       exports?: Record<string, { import?: { types?: string; default?: string }; require?: { types?: string; default?: string } }>
       dependencies?: Record<string, string>
       peerDependencies?: Record<string, string>
     }
     expect(manifest.type).toBe('module')
     expect(manifest.sideEffects).toBe(false)
+    expect(manifest.homepage).toBe('https://shikiform.pages.dev')
+    expect(manifest.repository).toEqual({
+      type: 'git',
+      url: 'git+https://github.com/charlzyx/shikiform.git',
+      directory: `packages/${name}`,
+    })
+    expect(manifest.bugs).toEqual({ url: 'https://github.com/charlzyx/shikiform/issues' })
+    expect(manifest.keywords?.length).toBeGreaterThan(0)
+    expect(manifest.engines?.node).toBe('>=18')
     expect(manifest.main).toBe('./dist/index.cjs')
     expect(manifest.module).toBe('./dist/index.js')
     expect(manifest.types).toBe('./dist/index.d.ts')
@@ -104,7 +118,7 @@ it('QA-9 both packages publish dual ESM/CJS exports and @shikiform/react support
     expect(manifest.exports?.['./internal']?.require?.default).toBe('./dist/internal.cjs')
     if (name === 'react') {
       expect(manifest.peerDependencies?.react).toBe('^16.8.0 || ^17 || ^18 || ^19')
-      expect(manifest.peerDependencies?.['react-dom']).toBe('^16.8.0 || ^17 || ^18 || ^19')
+      expect(manifest.peerDependencies?.['react-dom']).toBeUndefined()
       expect(manifest.dependencies?.['use-sync-external-store']).toBeUndefined()
       expect(manifest.dependencies?.['@tanstack/react-virtual']).toBeUndefined()
     }

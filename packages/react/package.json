@@ -3,6 +3,28 @@
   "version": "0.8.2",
   "license": "MIT",
   "description": "Headless React bindings for ShikiForm. Re-exports @shikiform/core.",
+  "homepage": "https://shikiform.pages.dev",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/charlzyx/shikiform.git",
+    "directory": "packages/react"
+  },
+  "bugs": {
+    "url": "https://github.com/charlzyx/shikiform/issues"
+  },
+  "keywords": [
+    "form",
+    "react",
+    "headless",
+    "hooks",
+    "typescript",
+    "validation",
+    "standard-schema",
+    "shikiform"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
   "type": "module",
   "sideEffects": false,
   "files": [
@@ -44,8 +66,7 @@
     "@shikiform/core": "0.8.2"
   },
   "peerDependencies": {
-    "react": "^16.8.0 || ^17 || ^18 || ^19",
-    "react-dom": "^16.8.0 || ^17 || ^18 || ^19"
+    "react": "^16.8.0 || ^17 || ^18 || ^19"
   },
   "scripts": {
     "build": "tsup"
