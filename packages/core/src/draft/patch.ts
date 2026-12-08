@@ -58,17 +58,23 @@ export function setIn(root: unknown, keys: readonly string[], value: unknown): u
   if (root == null || typeof root !== 'object') {
     throw new TypeError(`Cannot set properties of ${root === undefined ? 'undefined' : String(root)} (setting '${key}')`)
   }
-  if (Array.isArray(root) && arrayIndex(key) === undefined) return root
+  if (key === '__proto__' || key === 'constructor' || key === 'prototype') return root
   const node = root as Record<string, unknown>
   const prev = hasOwn(node, key) ? node[key] : undefined
   const next = rest.length ? setIn(prev, rest, value) : value
   if (next === DELETE) {
     if (Array.isArray(root)) {
-      const index = arrayIndex(key)!
-      // Native `delete arr[i]`. `splice` would shift the tail and shrink `length`.
-      if (!hasArrayIndex(root, index)) return root
+      const index = arrayIndex(key)
+      if (index !== undefined) {
+        // Native `delete arr[i]`. `splice` would shift the tail and shrink `length`.
+        if (!hasArrayIndex(root, index)) return root
+        const copy = root.slice()
+        delete copy[index]
+        return copy
+      }
+      if (!hasOwn(node, key)) return root
       const copy = root.slice()
-      delete copy[index]
+      delete (copy as unknown as Record<string, unknown>)[key]
       return copy
     }
     if (!hasOwn(node, key)) return root
@@ -77,8 +83,10 @@ export function setIn(root: unknown, keys: readonly string[], value: unknown): u
   }
   if (Object.is(prev, next) && hasOwn(node, key)) return root
   if (Array.isArray(root)) {
+    const index = arrayIndex(key)
+    if (index === undefined) return root
     const copy = root.slice()
-    writeArrayIndex(copy, arrayIndex(key)!, next)
+    writeArrayIndex(copy, index, next)
     return copy
   }
   return { ...node, [key]: next }
