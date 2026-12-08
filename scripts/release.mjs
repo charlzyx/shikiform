@@ -96,13 +96,14 @@ for (const { dir, manifest } of [core, react]) {
     throw new Error(`Unexpected package in dry run for ${manifest.name}@${version}`)
   }
   const files = new Set(packed.files.map((file) => `./${file.path}`))
-  const entrypoints = ['.', './internal'].flatMap((key) => {
+  const hasInternal = Boolean(manifest.exports?.['./internal'])
+  const entrypoints = (hasInternal ? ['.', './internal'] : ['.']).flatMap((key) => {
     const entry = manifest.exports?.[key]
     return [entry?.import?.default, entry?.import?.types, entry?.require?.default, entry?.require?.types, entry?.default]
   })
   const expected = [
     './LICENSE',
-    './internal/package.json',
+    ...(hasInternal ? ['./internal/package.json'] : []),
     manifest.main,
     manifest.module,
     manifest.types,
