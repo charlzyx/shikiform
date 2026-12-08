@@ -126,4 +126,53 @@ describe('core reactivity, scheduling, and lifecycle regressions', () => {
       expect(view.getByTestId('summary').textContent).toBe('0/0/0/false')
     })
   })
+
+  describe('#38: watch.each dry-run scout buffers and discards writes', () => {
+    it('does not execute form.setValue or mutate shared componentProps during init/push scout', () => {
+      const sharedStyle = { color: 'blue' }
+      let engineRef: ReturnType<typeof createEngine<{ rows: { a: number; b: number; tags: string[] }[]; side: string }>> | undefined
+      const engine = createEngine({
+        initialValues: {
+          rows: [{ a: 1, b: 0, tags: ['x'] }],
+          side: 'init',
+        },
+        fields: {
+          'rows.*.b': { componentProps: { style: sharedStyle } },
+        },
+        effects: [
+          defineEffects<{ rows: { a: number; b: number; tags: string[] }[]; side: string }>(({ draft, watch }) => {
+            watch.each(draft.rows, (row) => {
+              const a = row.a.$value
+              ;(row.b.$componentProps as any).style.color = 'red'
+              if (!row.tags.$value.includes(`v${a}`)) row.tags.$value.push(`v${a}`)
+              if (engineRef) engineRef.setValue('side', `changed-${a}`)
+            })
+          }),
+        ],
+      })
+      engineRef = engine
+
+      // Init scout must not mutate shared declared style or row arrays
+      expect(sharedStyle.color).toBe('blue')
+      expect(engine.binding('rows.0.b').componentProps).toEqual({ style: { color: 'blue' } })
+      expect(engine.getValue('rows.0.tags')).toEqual(['x'])
+      expect(engine.getValue('side')).toBe('init')
+      expect(engine.edited).toBe(false)
+
+      // Pushing a new row scouts it without committing form.setValue or mutating declared style
+      engine.pushArray('rows', { a: 2, b: 0, tags: ['y'] })
+      expect(sharedStyle.color).toBe('blue')
+      expect(engine.getValue('side')).toBe('init')
+      expect(engine.edited).toBe(false)
+      expect(engine.getValue('rows.1.tags')).toEqual(['y'])
+
+      // Real trigger on row 1 applies writes cleanly without mutating sharedStyle
+      engine.setValue('rows.1.a', 3)
+      expect(sharedStyle.color).toBe('blue')
+      expect(engine.binding('rows.1.b').componentProps).toEqual({ style: { color: 'red' } })
+      expect(engine.binding('rows.0.b').componentProps).toEqual({ style: { color: 'blue' } })
+      expect(engine.getValue('rows.1.tags')).toEqual(['y', 'v3'])
+      expect(engine.getValue('side')).toBe('changed-3')
+    })
+  })
 })

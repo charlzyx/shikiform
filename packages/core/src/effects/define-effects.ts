@@ -283,21 +283,22 @@ function installWatchEach(runtime: EffectsRuntime<any>, target: unknown, effect:
       }
       const inst = `${id}#${++serial}`
       const row: EachRow = { path: node.path, node, deps: new Set() }
-      const read = (captured: EachNode, writes: boolean) => {
-        const result = runtime.runWith({ id: inst, deps: true, writes, pos: captured.pos, nodePath: captured.path }, () =>
+      const read = (captured: EachNode) => {
+        const result = runtime.runWith({ id: inst, deps: true, writes: true, pos: captured.pos, nodePath: captured.path }, () =>
           effect(runtime.handle(captured.path, true), rowContext(runtime, captured)),
         )
         row.deps = result.deps
         row.rowDeps = result.rowDeps
         return { deps: new Set([...row.deps, ...(row.rowDeps ?? [])]), writes: result.writes }
       }
-      const scout = read(node, false)
+      // Scout records writes into a throwaway buffer so form.setValue and nested draft writes never leak on init/push.
+      const scout = read(node)
       runtime.registerWatch(inst, () => {
         if (row.path === undefined) return
         const captured = row.path === row.node.path ? row.node
           : listEachNodes(runtime.getValue(arrayPath), arrayPath).find((entry) => entry.path === row.path)
         if (!captured || !nodeExists(runtime, captured)) return
-        const result = read(captured, true)
+        const result = read(captured)
         runtime.setDeps(inst, result.deps)
         runtime.applyWrites(inst, result.writes)
       }, scout.deps, row)
