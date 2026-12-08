@@ -175,4 +175,67 @@ describe('core reactivity, scheduling, and lifecycle regressions', () => {
       expect(engine.getValue('side')).toBe('changed-3')
     })
   })
+
+  describe('#40: dynamic-key watch(fn) re-tracks after initial reactions and form.reset()', () => {
+    it('follows the key derived during createForm initial flush', () => {
+      const seen: number[] = []
+      const form = createForm({
+        initialValues: { activeKey: 'a' as 'a' | 'b', extra: { a: 1, b: 2 } },
+        effects: [
+          defineEffects<{ activeKey: 'a' | 'b'; extra: { a: number; b: number } }>(({ reaction, watch }) => {
+            reaction((d) => { d.activeKey.$value = 'b' })
+            watch((d) => d.extra[d.activeKey.$value].$value, (d) => {
+              seen.push(d.extra[d.activeKey.$value].$value)
+            })
+          }),
+        ],
+      })
+
+      expect(form.getValue('activeKey')).toBe('b')
+      expect(seen).toEqual([])
+
+      // Editing stale inactive key 'a' must NOT trigger
+      form.setValue('extra.a', 10)
+      expect(seen).toEqual([])
+
+      // Editing active key 'b' MUST trigger
+      form.setValue('extra.b', 20)
+      expect(seen).toEqual([20])
+    })
+
+    it('re-tracks after form.reset() and form.reset(record) backfill', () => {
+      const seen: number[] = []
+      const form = createForm({
+        initialValues: { activeKey: 'a' as 'a' | 'b', extra: { a: 1, b: 2 } },
+        effects: [
+          defineEffects<{ activeKey: 'a' | 'b'; extra: { a: number; b: number } }>(({ watch }) => {
+            watch((d) => d.extra[d.activeKey.$value].$value, (d) => {
+              seen.push(d.extra[d.activeKey.$value].$value)
+            })
+          }),
+        ],
+      })
+
+      form.setValue('activeKey', 'b')
+      expect(seen).toEqual([2])
+      seen.length = 0
+
+      // reset() restores activeKey to 'a'
+      form.reset()
+      expect(seen).toEqual([])
+      form.setValue('extra.b', 200)
+      expect(seen).toEqual([])
+      form.setValue('extra.a', 100)
+      expect(seen).toEqual([100])
+      seen.length = 0
+
+      // reset(record) switches activeKey to 'b'
+      form.reset({ activeKey: 'b', extra: { a: 10, b: 20 } })
+      expect(seen).toEqual([])
+      form.setValue('extra.a', 11)
+      expect(seen).toEqual([])
+      form.setValue('extra.b', 22)
+      expect(seen).toEqual([22])
+    })
+  })
 })

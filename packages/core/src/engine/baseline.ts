@@ -127,6 +127,7 @@ export class Baseline {
       scheduler.queue(id)
     }
     scheduler.flush()
+    scheduler.retrackWatches()
   }
 
   /** `form.setInitialValues(values)`: replace the baseline, keep the values. */

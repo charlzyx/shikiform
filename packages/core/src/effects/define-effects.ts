@@ -8,6 +8,7 @@ import type { EachDirty, EachRec } from './scheduler'
 /** What `reaction.each` / `watch.each` need beyond the public runtime. */
 interface EachRuntime extends EffectsRuntime<any> {
   holdEach(id: string, rec: EachRec): void
+  holdWatch?(id: string, retrack: () => void): void
   takeEachDirty(root: string): EachDirty
 }
 
@@ -76,12 +77,14 @@ export function defineEffects<T>(factory: (api: EffectsAPI<T>) => void): EffectD
           const sourceFn = runtime.readPath(source) === undefined && typeof source === 'function'
             ? (source as (d: Draft<T>) => unknown)
             : undefined
+          const retrack = sourceFn ? () => runtime.setDeps(id, runtime.trackOnly(() => sourceFn(runtime.draft)).deps) : undefined
           const run = () => {
-            if (sourceFn) runtime.setDeps(id, runtime.trackOnly(() => sourceFn(runtime.draft)).deps)
+            retrack?.()
             const result = runtime.runWith({ id, deps: false, writes: true }, () => effect(runtime.draft))
             runtime.applyWrites(id, result.writes)
           }
           runtime.registerWatch(id, run, deps)
+          if (retrack) (runtime as EachRuntime).holdWatch?.(id, retrack)
         },
         {
           each(target: unknown, effect: Function) {

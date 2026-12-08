@@ -110,6 +110,7 @@ export class Scheduler {
   readonly consumedDirtyRows = new Set<string>()
   readonly consumedDirtyPos = new Set<string>()
   readonly eachRecs = new Map<string, EachRec>()
+  readonly watchSources = new Map<string, () => void>()
   readonly stack: Tracker[] = []
   flushing = false
   /** True during `createForm` initial flush; suppresses watch runners so initial reactions do not fire watches. */
@@ -156,9 +157,8 @@ export class Scheduler {
     return `${name}${row}${site ? ` at ${site}` : ''}: ${parts.join('; ')}`
   }
 
-  current(): Tracker | undefined {
-    return this.stack[this.stack.length - 1]
-  }
+  current(): Tracker | undefined { return this.stack[this.stack.length - 1] }
+  retrackWatches(): void { for (const retrack of this.watchSources.values()) retrack() }
 
   reactionScope(): DraftScope | undefined {
     const active = this.current()
@@ -194,9 +194,7 @@ export class Scheduler {
     }
   }
 
-  trackOnly<S>(fn: () => S): { value: S; deps: Set<string> } {
-    return this.runWith({ id: 'track', deps: true, writes: false }, fn)
-  }
+  trackOnly<S>(fn: () => S): { value: S; deps: Set<string> } { return this.runWith({ id: 'track', deps: true, writes: false }, fn) }
 
   /** Record a read of `path:state` on the running tracker. */
   track(path: string, state: string): void {
@@ -226,9 +224,7 @@ export class Scheduler {
     this.setDeps(id, deps)
   }
 
-  queue(id: string): void {
-    this.queued.add(id)
-  }
+  queue(id: string): void { this.queued.add(id) }
 
   setDeps(id: string, deps: Set<string>): void {
     const prev = this.reactionDeps.get(id)
@@ -260,6 +256,7 @@ export class Scheduler {
     this.queued.delete(id)
     this.runs.delete(id)
     this.lastWrites.delete(id)
+    this.watchSources.delete(id)
     this.releaseOwnership(id)
   }
 
@@ -307,9 +304,7 @@ export class Scheduler {
     }
   }
 
-  depKeys(): IterableIterator<string> {
-    return this.depIndex.keys()
-  }
+  depKeys(): IterableIterator<string> { return this.depIndex.keys() }
 
   applyWrites(id: string, writes: WriteOp[], before: unknown): void {
     this.applyBuffered(writes, before, this.workByWrites.get(writes), id)

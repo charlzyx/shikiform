@@ -107,6 +107,7 @@ export class FormEngine<T = any, TSubmit = T> implements FormInstance<T, TSubmit
       declarations.applyItemTemplates()
       scheduler.enqueueFromDirty()
       scheduler.flush()
+      scheduler.retrackWatches()
     } finally { scheduler.initializing = false }
   }
 
@@ -466,45 +467,17 @@ export class FormEngine<T = any, TSubmit = T> implements FormInstance<T, TSubmit
     return { rows, pos }
   }
 
-  holdEach(id: string, rec: EachRec): void {
-    this.scheduler.eachRecs.set(id, rec)
-  }
-
-  nextId(prefix: string, site?: string): string {
-    return this.scheduler.nextId(prefix, site)
-  }
-
-  trackOnly<S>(fn: () => S): { value: S; deps: Set<string> } {
-    return this.scheduler.trackOnly(fn)
-  }
-
-  runWith<S>(opts: { id: string; deps: boolean; writes: boolean; pos?: Pos; nodePath?: string }, fn: () => S) {
-    return this.scheduler.runWith(opts, fn)
-  }
-
-  applyWrites(id: string, writes: WriteOp[]): void {
-    this.scheduler.applyWrites(id, writes, this.store.values)
-  }
-
-  registerReaction(id: string, run: () => void, deps: Set<string>, row?: TrackedRow): void {
-    this.scheduler.register(id, run, deps, row)
-  }
-
-  registerWatch(id: string, run: () => void, deps: Set<string>, row?: TrackedRow): void {
-    this.scheduler.register(id, run, deps, row)
-  }
-
-  queue(id: string): void {
-    this.scheduler.queue(id)
-  }
-
-  setDeps(id: string, deps: Set<string>): void {
-    this.scheduler.setDeps(id, deps)
-  }
-
-  dropDeps(id: string): void {
-    this.scheduler.dropDeps(id)
-  }
+  holdEach(id: string, rec: EachRec): void { this.scheduler.eachRecs.set(id, rec) }
+  holdWatch(id: string, retrack: () => void): void { this.scheduler.watchSources.set(id, retrack) }
+  nextId(prefix: string, site?: string): string { return this.scheduler.nextId(prefix, site) }
+  trackOnly<S>(fn: () => S): { value: S; deps: Set<string> } { return this.scheduler.trackOnly(fn) }
+  runWith<S>(opts: { id: string; deps: boolean; writes: boolean; pos?: Pos; nodePath?: string }, fn: () => S) { return this.scheduler.runWith(opts, fn) }
+  applyWrites(id: string, writes: WriteOp[]): void { this.scheduler.applyWrites(id, writes, this.store.values) }
+  registerReaction(id: string, run: () => void, deps: Set<string>, row?: TrackedRow): void { this.scheduler.register(id, run, deps, row) }
+  registerWatch(id: string, run: () => void, deps: Set<string>, row?: TrackedRow): void { this.scheduler.register(id, run, deps, row) }
+  queue(id: string): void { this.scheduler.queue(id) }
+  setDeps(id: string, deps: Set<string>): void { this.scheduler.setDeps(id, deps) }
+  dropDeps(id: string): void { this.scheduler.dropDeps(id) }
 
   // —— draft host ——
 
