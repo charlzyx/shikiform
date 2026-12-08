@@ -162,15 +162,7 @@ export function createPatchDraft(
             if (!isDraftActive(scope)) return RETURNS_PROXY.has(prop) ? proxy : undefined
             // Re-read at call time so `push(a); push(b)` and a saved method both see earlier writes this pass.
             const live = current()
-            if (ARRAY_LOCATORS.has(prop)) {
-          return (search: unknown, ...rest: unknown[]) => {
-            const live = current()
-            const raw = peelLookupTarget(search)
             const method = (Array.prototype as unknown as Record<string, (this: unknown, ...a: unknown[]) => unknown>)[prop]!
-            return Reflect.apply(method, live, [raw, ...rest])
-          }
-        }
-        const method = (Array.prototype as unknown as Record<string, (this: unknown, ...a: unknown[]) => unknown>)[prop]!
             if (!Array.isArray(live)) return method.apply(live, args.map((arg) => unwrapDraft(arg)))
             const copy = live.slice()
             const ret = method.apply(copy, args.map((arg) => unwrapDraft(arg)))
