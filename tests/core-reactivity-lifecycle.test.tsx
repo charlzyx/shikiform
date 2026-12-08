@@ -47,4 +47,83 @@ describe('core reactivity, scheduling, and lifecycle regressions', () => {
       expect(batched.getSubmitValues()).toEqual({ user: {} })
     })
   })
+
+  describe('#33: form.reset() notifies dep subscribers of errors, warnings, touched, edited', () => {
+    it('notifies subscribeDep listeners on core engine reset()', async () => {
+      const engine = createEngine({
+        initialValues: { email: '' },
+        fields: {
+          email: {
+            required: true,
+            rules: { validator: () => 'weak', level: 'warning' },
+          },
+        },
+      })
+      engine.blur('email')
+      engine.setValue('email', 'x')
+      engine.setValue('email', '')
+      await expect(engine.validate()).rejects.toBeDefined()
+
+      const rootErrors = vi.fn()
+      const fieldErrors = vi.fn()
+      const rootWarnings = vi.fn()
+      const fieldWarnings = vi.fn()
+      const touched = vi.fn()
+      const edited = vi.fn()
+      engine.subscribeDep(':errors', rootErrors)
+      engine.subscribeDep('email:errors', fieldErrors)
+      engine.subscribeDep(':warnings', rootWarnings)
+      engine.subscribeDep('email:warnings', fieldWarnings)
+      engine.subscribeDep('email:touched', touched)
+      engine.subscribeDep('email:edited', edited)
+
+      engine.reset()
+
+      expect(engine.errors).toEqual([])
+      expect(rootErrors).toHaveBeenCalled()
+      expect(fieldErrors).toHaveBeenCalled()
+      expect(rootWarnings).toHaveBeenCalled()
+      expect(fieldWarnings).toHaveBeenCalled()
+      expect(touched).toHaveBeenCalled()
+      expect(edited).toHaveBeenCalled()
+    })
+
+    it('updates React useWatch readers of $errors, $warnings, and $touched on form.reset()', async () => {
+      const form = createForm({
+        initialValues: { email: '' },
+        fields: {
+          email: {
+            required: true,
+            rules: { validator: () => 'soft warning', level: 'warning' },
+          },
+        },
+      })
+
+      function Summary() {
+        const allErrors = useWatch((d) => d.$errors)
+        const emailErrors = useWatch((d) => d.email.$errors)
+        const emailWarnings = useWatch((d) => d.email.$warnings)
+        const emailTouched = useWatch((d) => d.email.$touched)
+        return (
+          <div data-testid="summary">
+            {allErrors.length}/{emailErrors.length}/{emailWarnings.length}/{String(emailTouched)}
+          </div>
+        )
+      }
+
+      const view = render(
+        <Form form={form}>
+          <Summary />
+        </Form>,
+      )
+
+      await act(async () => {
+        await form.validate().catch(() => {})
+      })
+      expect(view.getByTestId('summary').textContent).toBe('1/1/1/false')
+
+      act(() => { form.reset() })
+      expect(view.getByTestId('summary').textContent).toBe('0/0/0/false')
+    })
+  })
 })

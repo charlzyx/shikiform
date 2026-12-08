@@ -88,8 +88,21 @@ export class Baseline {
       treeAt: (path) => trees.root(path) === path ? trees.config(path) : undefined,
     }))
     if (!path) store.edited = false
+    let clearedErrors = false
+    let clearedWarnings = false
     for (const field of store.fields.values()) {
       if (path && field.path !== path && !field.path.startsWith(path + '.')) continue
+      if (field.errors.length || field.schemaErrors.length || field.externalErrors.length) {
+        clearedErrors = true
+        notifier.bumpDep(`${field.path}:errors`)
+      }
+      if (field.warnings.length) {
+        clearedWarnings = true
+        notifier.bumpDep(`${field.path}:warnings`)
+      }
+      if (field.touched) notifier.bumpDep(`${field.path}:touched`)
+      if (field.edited) notifier.bumpDep(`${field.path}:edited`)
+      if (field.validating) notifier.bumpDep(`${field.path}:validating`)
       field.errors = []
       field.schemaErrors = []
       field.externalErrors = []
@@ -102,7 +115,9 @@ export class Baseline {
       field.abort?.abort()
       notifier.bumpPath(field.path)
     }
-    this.notifyValueReaders(path ?? '')
+    if (clearedErrors) notifier.bumpDep(':errors')
+    if (clearedWarnings) notifier.bumpDep(':warnings')
+    this.notifyValueReaders(path ?? '', true)
     scheduler.enqueueFromDirty()
     declarations.applyItemTemplates()
     scheduler.bumpMeta()
@@ -193,13 +208,14 @@ export class Baseline {
    * (reactions and `useWatch`) on `path`, its ancestors and descendants, and re-render array / tree structure.
    * Watch effects are not queued; `reset` decides which runners run again.
    */
-  notifyValueReaders(path: string): void {
+  notifyValueReaders(path: string, reset = false): void {
     const { notifier, scheduler } = this
     const related = (depPath: string) => !path || !depPath || depPath === path || depPath.startsWith(path + '.') || path.startsWith(depPath + '.')
+    const states = reset ? RESET_DEP_STATES : BASELINE_DEP_STATES
     for (const dep of [...notifier.depListenerKeys()]) {
       const at = dep.lastIndexOf(':')
       const state = dep.slice(at + 1)
-      if ((state === 'value' || state === 'structure' || state === 'dirty') && related(dep.slice(0, at))) notifier.bumpDep(dep)
+      if (states.has(state) && related(dep.slice(0, at))) notifier.bumpDep(dep)
     }
     // Runners reading `$dirty` re-run (the baseline may have moved); `$value` watches are not woken by this.
     for (const dep of [...scheduler.depKeys()]) {
@@ -212,6 +228,9 @@ export class Baseline {
     for (const fieldPath of this.store.fields.keys()) if (related(fieldPath)) notifier.bumpPath(fieldPath)
   }
 }
+
+const BASELINE_DEP_STATES = new Set(['value', 'structure', 'dirty'])
+const RESET_DEP_STATES = new Set(['value', 'structure', 'dirty', 'errors', 'warnings', 'touched', 'edited', 'validating'])
 
 /** Restore `path` from `initial`; delete keys absent in `initial` so `dirty` clears instead of leaving `undefined`. */
 function restoreAt(current: unknown, initial: unknown, path: string | undefined): unknown {
