@@ -110,9 +110,10 @@ export class AsyncAttempts {
     if (field.abort !== ac || !field.validating) return
     if (this.timers.has(field)) return
     field.validating = false
+    this.host.scheduler.markDirty(`${field.path}:validating`)
     this.host.scheduler.bumpMeta()
     this.host.notifier.bumpPath(field.path)
-    if (!this.host.scheduler.flushing) this.host.notifier.emit()
+    if (!this.host.scheduler.flushing) this.host.scheduler.flushMeta()
   }
 
   private clearTimer(field: FieldModel): void {
@@ -143,6 +144,7 @@ export class AsyncAttempts {
     const { scheduler, notifier } = this.host
     if (!field.validating) {
       field.validating = true
+      scheduler.markDirty(`${field.path}:validating`)
       scheduler.bumpMeta()
       notifier.bumpPath(field.path)
     }
@@ -152,7 +154,7 @@ export class AsyncAttempts {
       this.host.replaceSchema(next)
     }
     this.host.syncRuleMessages(field.path)
-    if (!scheduler.flushing) notifier.emit()
+    if (!scheduler.flushing) scheduler.flushMeta()
   }
 }
 

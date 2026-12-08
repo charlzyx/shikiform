@@ -269,11 +269,13 @@ export class StateWriter {
   blur(path: string): void {
     const { store, notifier, scheduler, validator } = this.deps
     const field = store.ensure(path)
+    const changed = !field.touched
     field.touched = true
     notifier.bumpPath(path)
-    scheduler.markDirty(`${path}:touched`)
+    if (changed) scheduler.markDirty(`${path}:touched`)
+    scheduler.enqueueFromDirty()
+    scheduler.flush()
     if (validator.triggersFor(path).includes('onBlur')) validator.scheduleValidate(path)
-    else notifier.emit()
   }
 
   commitValue(path: string, value: unknown, fromReaction: boolean, prepared?: ValueChange): boolean {

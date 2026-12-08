@@ -226,7 +226,7 @@ export class FormEngine<T = any, TSubmit = T> implements FormInstance<T, TSubmit
     scheduler.bumpMeta()
     try {
       previous?.abort()
-      notifier.emit()
+      scheduler.flushMeta()
       return await validator.submitVerdict(check.signal, async (errors) => {
         if (check.signal.aborted) throw new SubmitSupersededError(this.message('superseded', { path: '', value: store.values }))
         this.submitValidation = undefined
@@ -245,7 +245,7 @@ export class FormEngine<T = any, TSubmit = T> implements FormInstance<T, TSubmit
       this.pendingSubmits -= 1
       store.submitting = this.pendingSubmits > 0
       scheduler.bumpMeta()
-      notifier.emit()
+      scheduler.flushMeta()
     }
   }
 
@@ -533,7 +533,7 @@ export class FormEngine<T = any, TSubmit = T> implements FormInstance<T, TSubmit
     const field = store.ensure(path)
     if (key === '$validating') {
       scheduler.track(path, 'validating')
-      return field.validating
+      return path ? field.validating : store.validating
     }
     if (key === '$touched') {
       scheduler.track(path, 'touched')

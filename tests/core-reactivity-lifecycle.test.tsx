@@ -255,7 +255,7 @@ describe('core reactivity, scheduling, and lifecycle regressions', () => {
               rules: {
                 validator: async () => {
                   calls++
-                  return true
+                  return undefined
                 },
               },
             },
@@ -286,9 +286,9 @@ describe('core reactivity, scheduling, and lifecycle regressions', () => {
           fields: {
             name: {
               rules: {
-                validator: async (_v, ctx) => {
+                validator: async (_v: unknown, ctx: { signal?: AbortSignal }) => {
                   ctx.signal?.addEventListener('abort', () => { aborted = true })
-                  return new Promise(() => {})
+                  return new Promise<undefined>(() => {})
                 },
               },
             },
@@ -306,6 +306,173 @@ describe('core reactivity, scheduling, and lifecycle regressions', () => {
       expect(aborted).toBe(false)
       view.unmount()
       expect(aborted).toBe(true)
+    })
+  })
+
+  describe('#32: reactive $submitting, $submitCount, $canSubmit, $touched, and $validating', () => {
+    it('runs reaction and watch reading $submitting / $submitCount / $canSubmit during submit()', async () => {
+      let releaseSubmit!: () => void
+      const gate = new Promise<void>((r) => { releaseSubmit = r })
+      const submittingSeen: boolean[] = []
+      const submitCountSeen: number[] = []
+      const watchSubmitting: boolean[] = []
+
+      const engine = createEngine({
+        initialValues: { note: '' },
+        effects: [
+          defineEffects<{ note: string }>(({ reaction, watch }) => {
+            reaction((d) => {
+              submittingSeen.push(d.$submitting)
+              d.note.$disabled = d.$submitting
+            })
+            reaction((d) => {
+              submitCountSeen.push(d.$submitCount)
+            })
+            watch((d) => d.$submitting, (d) => {
+              watchSubmitting.push(d.$submitting)
+            })
+          }),
+        ],
+      })
+
+      expect(submittingSeen).toEqual([false])
+      expect(submitCountSeen).toEqual([0])
+      expect(engine.binding('note').disabled).toBe(false)
+
+      const p = engine.submit(async () => { await gate })
+      await Promise.resolve()
+      await Promise.resolve()
+
+      expect(engine.submitting).toBe(true)
+      expect(submittingSeen).toContain(true)
+      expect(submitCountSeen).toContain(1)
+      expect(watchSubmitting).toContain(true)
+      expect(engine.binding('note').disabled).toBe(true)
+
+      releaseSubmit()
+      await p
+
+      expect(engine.submitting).toBe(false)
+      expect(submittingSeen.at(-1)).toBe(false)
+      expect(watchSubmitting.at(-1)).toBe(false)
+      expect(engine.binding('note').disabled).toBe(false)
+    })
+
+    it('updates reaction, watch, and React useWatch for $touched on blur and $validating during async validation', async () => {
+      let releaseVal!: () => void
+      const valGate = new Promise<void>((r) => { releaseVal = r })
+      const touchedSeen: boolean[] = []
+      const fieldValidatingSeen: boolean[] = []
+      const rootValidatingSeen: boolean[] = []
+
+      const form = createForm({
+        initialValues: { email: 'a@b.com', user: 'ada' },
+        fields: {
+          user: {
+            rules: {
+              validator: async () => {
+                await valGate
+                return undefined
+              },
+            },
+          },
+        },
+        effects: [
+          defineEffects<{ email: string; user: string }>(({ reaction }) => {
+            reaction((d) => { touchedSeen.push(d.email.$touched) })
+            reaction((d) => { fieldValidatingSeen.push(d.user.$validating) })
+            reaction((d) => { rootValidatingSeen.push(d.$validating) })
+          }),
+        ],
+      })
+
+      function Probe() {
+        const touched = useWatch((d) => d.email.$touched)
+        const fieldValidating = useWatch((d) => d.user.$validating)
+        const rootValidating = useWatch((d) => d.$validating)
+        return (
+          <div data-testid="probe">
+            {String(touched)}/{String(fieldValidating)}/{String(rootValidating)}
+          </div>
+        )
+      }
+
+      const view = render(
+        <Form form={form}>
+          <Field name="email" component={[Input]} />
+          <Probe />
+        </Form>,
+      )
+
+      expect(view.getByTestId('probe').textContent).toBe('false/false/false')
+
+      // Blur email -> $touched updates immediately in both reaction and isolated useWatch
+      const input = view.container.querySelector('input')!
+      act(() => { input.focus(); input.blur() })
+      expect(touchedSeen).toEqual([false, true])
+      expect(view.getByTestId('probe').textContent).toBe('true/false/false')
+
+      // Start async validation -> both field $validating and root $validating flip to true
+      let validatePromise!: Promise<unknown>
+      act(() => { validatePromise = form.validate() })
+      await act(async () => { await Promise.resolve() })
+      expect(fieldValidatingSeen).toEqual([false, true])
+      expect(rootValidatingSeen).toEqual([false, true])
+      expect(view.getByTestId('probe').textContent).toBe('true/true/true')
+
+      // Finish async validation -> both flip back to false
+      await act(async () => {
+        releaseVal()
+        await validatePromise
+      })
+      expect(fieldValidatingSeen).toEqual([false, true, false])
+      expect(rootValidatingSeen).toEqual([false, true, false])
+      expect(view.getByTestId('probe').textContent).toBe('true/false/false')
+    })
+  })
+
+  describe('#14: runPass batches sync field validation flushes instead of flushing per failing field', () => {
+    it('broadcasts meta O(1) times and settles 2000 failing fields in linear time', async () => {
+      const count = 2000
+      const initialValues: Record<string, string> = {}
+      const fields: Record<string, { required: boolean }> = {}
+      for (let i = 0; i < count; i++) {
+        initialValues[`f${i}`] = ''
+        fields[`f${i}`] = { required: true }
+      }
+      const reactionCalls = vi.fn()
+      const form = createForm({
+        initialValues,
+        fields,
+        effects: [
+          defineEffects<Record<string, string>>(({ reaction }) => {
+            reaction((d) => {
+              reactionCalls(d.$errors.length)
+            })
+          }),
+        ],
+      })
+      reactionCalls.mockClear()
+
+      let metaCalls = 0
+      form.subscribeMeta(() => {
+        metaCalls++
+        void form.canSubmit
+      })
+
+      const t0 = performance.now()
+      const errors = await form.validate().catch((e) => e)
+      const ms = performance.now() - t0
+
+      expect(Array.isArray(errors)).toBe(true)
+      expect(errors).toHaveLength(count)
+      expect(form.canSubmit).toBe(false)
+      // Start of pass (validating=true) + end of pass (validating=false & errors settled), NOT count + 2
+      expect(metaCalls).toBeLessThanOrEqual(3)
+      // Reaction observing d.$errors ran once for the whole batch, not once per failing field
+      expect(reactionCalls).toHaveBeenCalledTimes(1)
+      expect(reactionCalls).toHaveBeenLastCalledWith(count)
+      expect(ms).toBeLessThan(200)
     })
   })
 })

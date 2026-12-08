@@ -548,8 +548,11 @@ export class Scheduler {
   bumpMeta(): void {
     this.notifier.bumpMeta()
     const subs = this.depIndex.get(':meta')
-    if (subs) for (const id of subs) this.queued.add(id)
+    if (subs) for (const id of subs) if (!this.initializing || !isWatchRunner(id)) this.queued.add(id)
   }
+
+  /** Flush queued meta/dirty runners when idle; emit directly if a flush or hold is active. */
+  flushMeta(): void { if (this.flushing || this.flushHolds) this.notifier.emit(); else { this.enqueueFromDirty(); this.flush() } }
 
   /** Queue reactions and watches whose recorded reads intersect this batch's dirty keys. */
   enqueueFromDirty(): void {

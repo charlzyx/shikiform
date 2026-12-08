@@ -68,15 +68,8 @@ export class Validator {
     })
   }
 
-  /** A built-in message for this form (#44). */
-  message<K extends FormMessageKey>(key: K, params: MessageParams<K>): string {
-    return formatMessage(this.deps.options.messages, key, ...([params] as MessageArgs<K>))
-  }
-
-  private errorMessage(err: unknown, path: string, value: unknown): string {
-    return err instanceof Error && err.message ? err.message : this.message('fallback', { path, value, error: err })
-  }
-
+  message<K extends FormMessageKey>(key: K, params: MessageParams<K>): string { return formatMessage(this.deps.options.messages, key, ...([params] as MessageArgs<K>)) }
+  private errorMessage(err: unknown, path: string, value: unknown): string { return err instanceof Error && err.message ? err.message : this.message('fallback', { path, value, error: err }) }
   private get store() { return this.deps.store }
 
   /** Messages for every field that still validates (`visible && !disabled && !readOnly`). */
@@ -118,9 +111,7 @@ export class Validator {
    * started meanwhile (the errors are then whatever is shown, not this pass's verdict).
    * `submit` compares `values` with the live values to know whether what it would submit was validated (#6).
    */
-  run(path?: ValidateScope, signal?: AbortSignal): Promise<RunResult> {
-    return this.start(path, signal).promise!
-  }
+  run(path?: ValidateScope, signal?: AbortSignal): Promise<RunResult> { return this.start(path, signal).promise! }
 
   private start(path?: ValidateScope, signal?: AbortSignal, rows = new SnapshotRows(), includes = scopeTest(path)): ValidationPass {
     const record: ValidationPass = { gen: 0, scope: path }
@@ -149,11 +140,11 @@ export class Validator {
     const warnings: Promise<void>[] = []
     // Validating a field again replaces what the server said about it.
     this.clearExternalWhere(inScope)
-    store.validating = !!options.validate || targets.some(([target, field]) =>
+    this.setValidating(!!options.validate || targets.some(([target, field]) =>
       store.acceptsValidation(target) && (field.required || field.rules.some((rule) => rule.level !== 'warning') ||
-        (options.enumPolicy === 'error' && field.enumOptions !== undefined)))
+        (options.enumPolicy === 'error' && field.enumOptions !== undefined))))
     scheduler.bumpMeta()
-    notifier.emit()
+    scheduler.flushMeta()
     const scoped = (errors = this.errors()): RunResult => {
       const includes = live.filter()
       return { errors: errors.filter(({ path }) => includes(path)), values, validationVersion, enumVersion, resetVersion, warnings,
@@ -164,7 +155,8 @@ export class Validator {
       const checked = new Map<FieldModel, FieldCheck>()
       for (const [target, field] of targets) {
         if (superseded() || record.invalidatedByReset) return scoped()
-        const result = await this.validateOne(target, field, values, signal, warnings)
+        const next = this.validateOne(target, field, values, signal, warnings, true)
+        const result = isPromise(next) ? await next : next
         if (result) checked.set(field, result)
       }
       if (superseded() || record.invalidatedByReset) return scoped()
@@ -203,17 +195,22 @@ export class Validator {
         const errors = groupSchemaIssues([...rows.project(ruleIssues), ...activeIssues])
         return scoped([...errors].map(([path, messages]) => ({ path, messages })))
       }
-      this.applySchemaMap(mergeSchemaScope(this.schemaByPath, groupSchemaIssues(activeIssues), live.filter(), preserve))
+      this.applySchemaMap(mergeSchemaScope(this.schemaByPath, groupSchemaIssues(activeIssues), live.filter(), preserve), false, true)
       // Not `waitAsync`: that would cancel the debounce an edit during this pass just scheduled (#122).
       await this.waitInflight()
+      if (gen === this.validateGen && !record.invalidatedByReset) {
+        this.setValidating(false)
+        scheduler.bumpMeta()
+      }
+      scheduler.flushMeta()
       return scoped()
     } finally {
       if (this.snapshotRows === rows) this.snapshotRows = undefined
-      if (gen === this.validateGen && !record.invalidatedByReset) {
-        store.validating = false
+      if (gen === this.validateGen && !record.invalidatedByReset && store.validating) {
+        this.setValidating(false)
         scheduler.bumpMeta()
-        notifier.emit()
-      }
+        scheduler.flushMeta()
+      } else if (scheduler.dirtyDeps.size) scheduler.flushMeta()
     }
   }
 
@@ -264,23 +261,20 @@ export class Validator {
     return ctx
   }
 
-  private async validateOne(path: string, field: FieldModel, values: unknown, submitSignal?: AbortSignal, warnings?: Promise<void>[]): Promise<FieldCheck | undefined> {
+  private validateOne(path: string, field: FieldModel, values: unknown, submitSignal?: AbortSignal, warnings?: Promise<void>[], deferFlush = false): FieldCheck | undefined | Promise<FieldCheck | undefined> {
     const { store, notifier, scheduler, options } = this.deps
     const live = () => store.get(field.path) === field
     if (!live()) return
     if (!store.acceptsValidation(field.path)) {
       field.abort?.abort()
-      this.setErrors(field.path, [])
+      this.setErrors(field.path, [], !deferFlush)
       if (!live()) return
-      this.setWarnings(field.path, [])
+      this.setWarnings(field.path, [], !deferFlush)
       if (!live()) return
       field.schemaErrors = []
       this.schemaByPath.delete(field.path)
       if (field.externalErrors.length) field.externalErrors = []
-      if (field.validating) {
-        field.validating = false
-        scheduler.bumpMeta()
-      }
+      this.setFieldValidating(field, false)
       return { current: live, issues: [] }
     }
     field.abort?.abort()
@@ -326,30 +320,24 @@ export class Validator {
         schemaPending.push(Promise.resolve(result).then((resolved) => schemaIssues(resolved, fallback)))
       } else issues.push(...schemaIssues(result, fallback))
     }
+    let syncing = true
     const warning = publishWarnings(field, ac, warned, (messages) => {
-      if (current() && store.acceptsValidation(field.path)) this.setWarnings(field.path, messages)
+      if (current() && store.acceptsValidation(field.path)) this.setWarnings(field.path, messages, !deferFlush || !syncing)
     })
+    syncing = false
     if (warning) warnings?.push(warning)
-    const stale = () => {
-      this.attempts.release(field, ac)
-      return undefined
-    }
+    const stale = () => { this.attempts.release(field, ac); return undefined }
     const apply = (extra: string[]): FieldCheck | undefined => {
       if (!current()) return stale()
-      if (field.validating) {
-        field.validating = false
-        scheduler.bumpMeta()
-        notifier.bumpPath(field.path)
-      }
-      this.setErrors(field.path, store.acceptsValidation(field.path) ? [...messages, ...extra] : [])
+      const wasValidating = this.setFieldValidating(field, false)
+      const changed = this.setErrors(field.path, store.acceptsValidation(field.path) ? [...messages, ...extra] : [], !deferFlush)
+      if (wasValidating && !deferFlush && !changed && !scheduler.flushing) scheduler.flushMeta()
       return { current, issues }
     }
     if (!pending.length && !schemaPending.length) return apply([])
     if (current()) {
-      field.validating = true
-      notifier.bumpPath(field.path)
-      scheduler.bumpMeta()
-      if (!scheduler.flushing) notifier.emit()
+      this.setFieldValidating(field, true)
+      if (!scheduler.flushing) scheduler.flushMeta()
     }
     const task = (async () => {
       // A validator we stop awaiting (abort mid-list) must not reject unhandled.
@@ -375,12 +363,13 @@ export class Validator {
       return apply(extra)
     })()
     this.trackInflight(task, ac, submitSignal)
-    const result = await task
-    // Submit retries its full snapshot. A scoped or on-change check still owes this field its new verdict.
-    if (!result && !submitSignal && field.rules !== activeRules && field.asyncSeq === seq && live()) {
-      return this.validateOne(path, field, values, undefined, warnings)
-    }
-    return result
+    return task.then((result) => {
+      // Submit retries its full snapshot. A scoped or on-change check still owes this field its new verdict.
+      if (!result && !submitSignal && field.rules !== activeRules && field.asyncSeq === seq && live()) {
+        return this.validateOne(path, field, values, undefined, warnings, deferFlush)
+      }
+      return result
+    })
   }
 
   /**
@@ -481,7 +470,22 @@ export class Validator {
   dispose(): void {
     this.attempts.clearUnder()
     for (const field of this.store.fields.values()) this.discardInflight(field)
-    if (this.store.validating) this.store.validating = false
+    this.setValidating(false)
+  }
+
+  private setValidating(validating: boolean): void {
+    if (this.store.validating === validating) return
+    this.store.validating = validating
+    this.deps.scheduler.markDirty(':validating')
+  }
+
+  private setFieldValidating(field: FieldModel, validating: boolean): boolean {
+    if (field.validating === validating) return false
+    field.validating = validating
+    this.deps.scheduler.markDirty(`${field.path}:validating`)
+    this.deps.scheduler.bumpMeta()
+    this.deps.notifier.bumpPath(field.path)
+    return true
   }
 
   /** Ignore an in-flight field validator. A late `apply` sees the bumped sequence and does not write. */
@@ -491,10 +495,7 @@ export class Validator {
     field.abort = undefined
     field.warningValidating = false
     field.asyncSeq += 1
-    if (field.validating) {
-      field.validating = false
-      this.deps.scheduler.bumpMeta()
-    }
+    this.setFieldValidating(field, false)
   }
 
   reindexSchema(oldIds: ReadonlyMap<string, string>, newIds: ReadonlyMap<string, string>): void {
@@ -547,7 +548,7 @@ export class Validator {
     this.resetVersion += 1
     if (this.latest && resetOverlaps(this.latest.live?.paths(), path)) {
       this.latest.invalidatedByReset = true
-      this.store.validating = false
+      this.setValidating(false)
     }
     this.attempts.clearUnder(path)
     if (!path) this.schemaByPath = new Map()
@@ -560,37 +561,32 @@ export class Validator {
     }
   }
 
-  private applySchemaMap(next: Map<string, string[]>, reindex = false): void {
+  private applySchemaMap(next: Map<string, string[]>, reindex = false, deferFlush = false): void {
     const previous = this.schemaByPath
     this.schemaByPath = next
-    syncSchemaMessages(this.deps, previous, next, (path) => this.markChain(path, 'errors'), reindex)
+    syncSchemaMessages(this.deps, previous, next, (path) => this.markChain(path, 'errors'), reindex, deferFlush)
   }
 
   /** `level: 'warning'` messages of one field (`$warnings`, `binding.warnings`). They never block `canSubmit`. */
-  setWarnings(path: string, messages: string[]): void {
+  setWarnings(path: string, messages: string[], flush = true): void {
     const field = this.store.get(path)
     if (!field || deepEqual(field.warnings, messages)) return
     field.warnings = messages
     this.deps.notifier.bumpPath(path)
     this.markChain(path, 'warnings')
-    if (!this.deps.scheduler.flushing) {
-      this.deps.scheduler.enqueueFromDirty()
-      this.deps.scheduler.flush()
-    }
+    if (flush && !this.deps.scheduler.flushing) { this.deps.scheduler.enqueueFromDirty(); this.deps.scheduler.flush() }
   }
 
-  setErrors(path: string, messages: string[]): void {
+  setErrors(path: string, messages: string[], flush = true): boolean {
     const { notifier, scheduler } = this.deps
     const field = this.store.ensure(path)
-    if (deepEqual(field.errors, messages)) return
+    if (deepEqual(field.errors, messages)) return false
     field.errors = messages
     notifier.bumpPath(path)
     this.markChain(path, 'errors')
     scheduler.bumpMeta()
-    if (!scheduler.flushing) {
-      scheduler.enqueueFromDirty()
-      scheduler.flush()
-    }
+    if (flush && !scheduler.flushing) { scheduler.enqueueFromDirty(); scheduler.flush() }
+    return true
   }
 
   /**

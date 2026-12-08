@@ -10,6 +10,7 @@ export function syncSchemaMessages(
   next: Map<string, string[]>,
   markErrors: (path: string) => void,
   reindex: boolean,
+  deferFlush = false,
 ): void {
   const paths = new Set([...previous.keys(), ...next.keys()])
   let changed = false
@@ -25,7 +26,7 @@ export function syncSchemaMessages(
   }
   if (!changed) return
   scheduler.bumpMeta()
-  if (!reindex && !scheduler.flushing) {
+  if (!reindex && !deferFlush && !scheduler.flushing) {
     scheduler.enqueueFromDirty()
     scheduler.flush()
   }
