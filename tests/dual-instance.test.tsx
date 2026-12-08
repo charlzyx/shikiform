@@ -67,7 +67,7 @@ describe('dual @shikiform/core instance resilience & react re-exports (#11)', ()
     })
 
     // 2) EnumSource created by coreA works in coreB (both bare zero-arg and .with(params))
-    const staticSourceA = coreA.EnumSource.from([{ label: 'Shanghai', value: 'sh' }])
+    const staticSourceA = coreA.EnumSource.from<void>([{ label: 'Shanghai', value: 'sh' }])
     const asyncSourceA = coreA.EnumSource.from(async (prefix: string) => [{ label: `${prefix}-1`, value: 'v1' }])
 
     const formB = coreB.createForm({
