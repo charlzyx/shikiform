@@ -2,7 +2,8 @@ import type { Declarations } from '../declarations/declarations'
 import { copyData } from '../draft/plain-clone'
 import { guardReactionAction, isWatchRunner, type Scheduler } from '../effects/scheduler'
 import { deepEqual, differsExcept } from '../shared/equal'
-import { getAt, normalizePath, selfAndAncestors, setAt } from '../shared/path'
+import { hasOwn } from '../shared/has-own'
+import { deleteAt, getAt, normalizePath, parentPath, selfAndAncestors, setAt } from '../shared/path'
 import { resetRowIds } from '../shared/reset-row-paths'
 import type { FieldStore } from '../state/field-store'
 import type { Notifier } from '../state/notifier'
@@ -59,13 +60,12 @@ export class Baseline {
           break
         }
       }
-      const value = copyData(path ? getAt(initial, path) : initial)
       const before = scheduler.writes.values(store.values)
-      const after = path ? setAt(before, path, value) : value
+      const after = restoreAt(before, initial, path)
       const op: WriteOp = {
         key: `${path ?? ''}:reset`,
         apply: () => {
-          this.applyReset(path, baseline, store.values === before ? after : path ? setAt(store.values, path, value) : value)
+          this.applyReset(path, baseline, store.values === before ? after : restoreAt(store.values, initial, path))
           return true
         },
       }
@@ -74,8 +74,7 @@ export class Baseline {
       return
     }
     const initial = baseline?.values ?? store.initial
-    const value = copyData(path ? getAt(initial, path) : initial)
-    this.applyReset(path, baseline, path ? setAt(store.values, path, value) : value)
+    this.applyReset(path, baseline, restoreAt(store.values, initial, path))
   }
 
   private applyReset(path: string | undefined, baseline: { values: unknown } | undefined, values: unknown): void {
@@ -212,6 +211,19 @@ export class Baseline {
     }
     for (const fieldPath of this.store.fields.keys()) if (related(fieldPath)) notifier.bumpPath(fieldPath)
   }
+}
+
+/** Restore `path` from `initial`; delete keys absent in `initial` so `dirty` clears instead of leaving `undefined`. */
+function restoreAt(current: unknown, initial: unknown, path: string | undefined): unknown {
+  if (!path) return copyData(initial)
+  const parent = parentPath(path) ?? ''
+  const key = path.slice(parent ? parent.length + 1 : 0)
+  const owner = parent ? getAt(initial, parent) : initial
+  if (owner != null && typeof owner === 'object' && hasOwn(owner, key)) {
+    return setAt(current, path, copyData((owner as Record<string, unknown>)[key]))
+  }
+  const keepHole = Array.isArray(owner) && /^\d+$/.test(key) && Number(key) < owner.length
+  return deleteAt(current, path, keepHole)
 }
 
 /** `setErrors` input as `[path, messages]` pairs. A `null` / empty entry clears that path. */
