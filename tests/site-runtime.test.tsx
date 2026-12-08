@@ -33,11 +33,16 @@ it('runs the real array tutorial, preserves theme state, resets its answer and r
   await ready(2)
   await act(async () => { render(true) })
   expect(host.querySelectorAll('fieldset')).toHaveLength(2)
-  await act(async () => { button('看答案').click() })
+  const resetBtn = host.querySelector('button[aria-label="重置"]') as HTMLButtonElement | null
+  expect(resetBtn).not.toBeNull()
+  await act(async () => { resetBtn!.click() })
   await ready(1)
   expect((host.querySelector('fieldset input') as HTMLInputElement).value).toBe('贴纸')
-  const editor = EditorView.findFromDOM(host.querySelector('.cm-editor') as HTMLElement)!
-  expect(editor).toBeDefined()
+  const editor = await vi.waitFor(() => {
+    const view = EditorView.findFromDOM(host.querySelector('.cm-editor') as HTMLElement)
+    expect(view).toBeDefined()
+    return view!
+  }, { timeout: 5000 })
   const edited = editor.state.doc.toString().replace("name: '贴纸'", "name: '编辑成功'")
   await act(async () => { editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: edited } }) })
   await vi.waitFor(async () => {

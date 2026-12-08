@@ -28,7 +28,7 @@ describe('packed docs contract inputs', () => {
     expect(existsSync('src/runtime')).toBe(false)
     expect(readFileSync('docs-site/src/bridge/theme.tsx', 'utf8')).not.toContain('src/runtime')
     const component = readFileSync('docs-site/src/components/TutorialPlay.tsx', 'utf8')
-    expect(component).toContain("answered ? tutorialFiles[id].solution : tutorialFiles[id].starter")
+    expect(component).toContain('tutorialFiles[id].solution || tutorialFiles[id].starter')
     expect(component).not.toContain('fields.tsx')
     expect(component).not.toContain('shikiform/ui')
     expect(component).not.toContain('shikiform/zod')
@@ -47,7 +47,9 @@ describe('packed docs contract inputs', () => {
       '1-start', '2-state-rules', '3-linkage-array', '4-submit',
     ])
     expect(config).toContain('link: "/tutorial"')
-    expect(readFileSync('docs-site/src/content/docs/tutorial/1-start.mdx', 'utf8')).toContain('这一步')
+    const lesson1 = readFileSync('docs-site/src/content/docs/tutorial/1-start.mdx', 'utf8')
+    expect(lesson1).toContain('<TutorialPlay id="01-start" />')
+    expect(lesson1).toContain('<TutorialPlay id="02-profile" />')
   })
 
   it('includes each tutorial and its visible adapter plus both preview and live blocks', () => {
