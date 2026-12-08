@@ -2,7 +2,8 @@
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { ArrayField, createForm, Field, Form, TreeField, UI, useArrayField, useField, useForm, useTreeField } from '@shikiform/react'
-import { FieldGroup, useFieldGroup, useFieldGroupErrors, useUiNodeOrNull } from '@shikiform/react/internal'
+import { FieldGroup, useFieldGroup, useFieldGroupErrors } from '../packages/react/src/field-group'
+import { useUiNodeOrNull } from '../packages/react/src/components/ui'
 import { useShadowForm } from '@shikiform/react'
 import { FormItem, Input } from './fixtures/native-kit'
 

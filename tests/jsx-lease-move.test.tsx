@@ -106,10 +106,10 @@ describe('JSX validation lease across a tree move', () => {
 
     let r1ReadOnly = true
     let r1Required = true
-    let r1Enum: unknown[] = ['stale']
+    let r1Enum: readonly unknown[] = ['stale']
     let r2ReadOnly = false
     let r2Required = false
-    let r2Enum: unknown[] = []
+    let r2Enum: readonly unknown[] = []
     form.batch((d) => {
       r2ReadOnly = d.items[0].name.$readOnly
       r2Required = d.items[0].name.$required
