@@ -13,7 +13,7 @@ import {
   useFieldDecorator,
   useForm,
 } from '@shikiform/react'
-import { useReset } from '@shikiform/react/internal'
+import { useReset } from '../packages/react/src/hooks/use-submit'
 import { createEngine } from '../packages/core/src/engine/create'
 
 afterEach(() => cleanup())

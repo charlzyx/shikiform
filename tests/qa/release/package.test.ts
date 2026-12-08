@@ -103,20 +103,23 @@ it('QA-9 both packages publish dual ESM/CJS exports and @shikiform/react support
     expect(manifest.main).toBe('./dist/index.cjs')
     expect(manifest.module).toBe('./dist/index.js')
     expect(manifest.types).toBe('./dist/index.d.ts')
-    expect(manifest.files).toContain('internal')
-    const internalProxy = JSON.parse(
-      readFileSync(new URL(`../../../packages/${name}/internal/package.json`, import.meta.url), 'utf8'),
-    ) as { main?: string; module?: string; types?: string }
-    expect(internalProxy.main).toBe('../dist/internal.cjs')
-    expect(internalProxy.module).toBe('../dist/internal.js')
-    expect(internalProxy.types).toBe('../dist/internal.d.ts')
     expect(manifest.exports?.['.']?.import?.default).toBe('./dist/index.js')
     expect(manifest.exports?.['.']?.require?.default).toBe('./dist/index.cjs')
     expect(manifest.exports?.['.']?.import?.types).toBe('./dist/index.d.ts')
     expect(manifest.exports?.['.']?.require?.types).toBe('./dist/index.d.cts')
-    expect(manifest.exports?.['./internal']?.import?.default).toBe('./dist/internal.js')
-    expect(manifest.exports?.['./internal']?.require?.default).toBe('./dist/internal.cjs')
-    if (name === 'react') {
+    if (name === 'core') {
+      expect(manifest.files).toContain('internal')
+      const internalProxy = JSON.parse(
+        readFileSync(new URL(`../../../packages/${name}/internal/package.json`, import.meta.url), 'utf8'),
+      ) as { main?: string; module?: string; types?: string }
+      expect(internalProxy.main).toBe('../dist/internal.cjs')
+      expect(internalProxy.module).toBe('../dist/internal.js')
+      expect(internalProxy.types).toBe('../dist/internal.d.ts')
+      expect(manifest.exports?.['./internal']?.import?.default).toBe('./dist/internal.js')
+      expect(manifest.exports?.['./internal']?.require?.default).toBe('./dist/internal.cjs')
+    } else {
+      expect(manifest.files).not.toContain('internal')
+      expect(manifest.exports?.['./internal']).toBeUndefined()
       expect(manifest.peerDependencies?.react).toBe('^16.8.0 || ^17 || ^18 || ^19')
       expect(manifest.peerDependencies?.['react-dom']).toBeUndefined()
       expect(manifest.dependencies?.['use-sync-external-store']).toBeUndefined()

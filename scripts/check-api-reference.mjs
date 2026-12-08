@@ -29,7 +29,6 @@ const program = ts.createProgram(Object.values(entries).map((file) => path.join(
     '@shikiform/core': ['packages/core/src/index.ts'],
     '@shikiform/core/internal': ['packages/core/src/internal.ts'],
     '@shikiform/react': ['packages/react/src/index.ts'],
-    '@shikiform/react/internal': ['packages/react/src/internal.ts'],
   },
 })
 const checker = program.getTypeChecker()

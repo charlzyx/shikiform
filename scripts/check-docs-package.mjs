@@ -260,7 +260,6 @@ try {
     const core = require('@shikiform/core')
     const binding = require('@shikiform/react')
     assert.equal(core.createForm, require('@shikiform/core/internal').createForm)
-    assert.equal(binding.Form, require('@shikiform/react/internal').Form)
     assert.equal(binding.EnumSource, core.EnumSource)
     const form = core.createForm({ initialValues: { name: 'from CommonJS' } })
     const field = React.createElement(binding.Field, { name: 'name' }, (state) => state.value)

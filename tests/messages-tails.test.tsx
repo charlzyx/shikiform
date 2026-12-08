@@ -2,7 +2,7 @@
 import { act, cleanup, render, renderHook, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { enUS, Form, Reset, setDefaultMessages, Submit, useForm, zhCN } from '@shikiform/react'
-import { useFormMessage } from '@shikiform/react/internal'
+import { useFormMessage } from '../packages/react/src/hooks/use-form-message'
 import { moveNode } from '@shikiform/core'
 import { createEngine } from '../packages/core/src/engine/create'
 

@@ -29,7 +29,6 @@
   "sideEffects": false,
   "files": [
     "dist",
-    "internal",
     "README.en.md"
   ],
   "main": "./dist/index.cjs",
@@ -46,17 +45,6 @@
         "default": "./dist/index.cjs"
       },
       "default": "./dist/index.js"
-    },
-    "./internal": {
-      "import": {
-        "types": "./dist/internal.d.ts",
-        "default": "./dist/internal.js"
-      },
-      "require": {
-        "types": "./dist/internal.d.cts",
-        "default": "./dist/internal.cjs"
-      },
-      "default": "./dist/internal.js"
     }
   },
   "publishConfig": {
