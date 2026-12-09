@@ -519,7 +519,7 @@ export function useBuiltinQuery<TRow, TExtra = unknown>(args: QueryHookArgs<TRow
       },
       () => {
         if (!live) return
-        setState((prev) => ({ ...prev, isFetching: false }))
+        setState((prev) => ({ ...prev, isFetching: false, isPlaceholderData: false }))
       },
     )
     return () => {

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { useBuiltinQuery, type QueryRequestResult } from '../packages/react/src/hooks/use-query-table'
+import { useBuiltinQuery, useQueryTable, type QueryRequestResult } from '../packages/react/src/hooks/use-query-table'
 
 afterEach(cleanup)
 
@@ -40,7 +40,7 @@ describe('useBuiltinQuery', () => {
     expect(result.current.isPlaceholderData).toBe(false)
   })
 
-  it('a failing fetch keeps the previous data and only clears isFetching', async () => {
+  it('a failing fetch keeps the previous data and resets isFetching and isPlaceholderData (#44-11)', async () => {
     let fail = false
     const queryFn = vi.fn(async () => {
       if (fail) throw new Error('网络错误')
@@ -52,8 +52,33 @@ describe('useBuiltinQuery', () => {
     await waitFor(() => expect(result.current.data).toEqual({ data: [{ id: '1' }], total: 1 }))
     fail = true
     rerender({ key: ['k', '2'] })
+    expect(result.current.isPlaceholderData).toBe(true)
     await waitFor(() => expect(result.current.isFetching).toBe(false))
     expect(result.current.data).toEqual({ data: [{ id: '1' }], total: 1 }) // 失败不清空旧数据
+    expect(result.current.isPlaceholderData).toBe(false)
+  })
+
+  it('useQueryTable resets isPlaceholderData after a failed refresh (#44-11)', async () => {
+    let call = 0
+    const { result } = renderHook(() =>
+      useQueryTable({
+        initialValues: { q: '' },
+        request: async () => {
+          call++
+          if (call === 1) return { data: [{ id: '1' }], total: 1 }
+          throw new Error('network error')
+        },
+      }),
+    )
+    await waitFor(() => expect(result.current.fetching).toBe(false))
+    expect(result.current.data).toEqual([{ id: '1' }])
+    expect(result.current.isPlaceholderData).toBe(false)
+
+    act(() => result.current.refresh())
+    expect(result.current.isPlaceholderData).toBe(true)
+    await waitFor(() => expect(result.current.fetching).toBe(false))
+    expect(result.current.data).toEqual([{ id: '1' }])
+    expect(result.current.isPlaceholderData).toBe(false)
   })
 
   it('a stale response after a key change does not overwrite the newer data', async () => {
