@@ -196,6 +196,7 @@ describe('#42-3 cached EnumSource.with(params) applies synchronously without deb
 
 describe('#42-4 conflicting reaction checks ownership before applying writes', () => {
   it('throws ShikiConflictError without mutating store values or applying earlier writes in the conflicting batch', () => {
+    vi.stubEnv('NODE_ENV', 'development')
     const form = createForm({
       initialValues: { trigger: false, x: 'init', other: 'orig' },
       effects: [
