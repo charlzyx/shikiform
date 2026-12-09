@@ -13,8 +13,9 @@ import { hasOwn } from '../shared/has-own'
  *
  * `isGuardable` is independent of `isPatchable`. Patch drafts still wrap only plain objects and arrays.
  * `Map`, `Set`, and `Date` are guarded here; other class instances are returned as-is.
- * A non-configurable, non-writable property (a frozen / sealed-frozen child, including immer and Redux state
- * stored by reference) is returned raw: wrapping it would break the proxy invariant. The child is already immutable.
+ * Plain objects and arrays are proxied over a non-frozen shallow shell so frozen / non-configurable properties
+ * still return their cached read-only child view (keeping `parent.child === getValue('parent.child')` and blocking
+ * mutations on shallow-frozen children without violating Proxy invariants).
  * Views are not structured-cloneable. `toRaw(value)` is the stored object; `structuredClone(toRaw(value))` is a plain copy.
  */
 
@@ -45,6 +46,8 @@ export function readonlyViewCount(): number {
 const ARRAY_MUTATORS = new Set(['push', 'pop', 'shift', 'unshift', 'splice', 'sort', 'reverse', 'fill', 'copyWithin'])
 const MAP_MUTATORS = new Set(['set', 'delete', 'clear'])
 const SET_MUTATORS = new Set(['add', 'delete', 'clear'])
+const SET_RESULT_OPS = new Set(['union', 'intersection', 'difference', 'symmetricDifference'])
+const SET_PREDICATE_OPS = new Set(['isSubsetOf', 'isSupersetOf', 'isDisjointFrom'])
 const DATE_MUTATORS = new Set([
   'setTime',
   'setMilliseconds', 'setUTCMilliseconds',
@@ -79,35 +82,60 @@ export function readonlyValue<V>(value: V, path: string): V {
   // A view handed back to a read (round trip that skipped unwrap, or from another @shikiform/core instance) is already guarded.
   if (readRawTarget(value)) return value
   const at = (prop: PropertyKey) => childPath(path, prop)
+  const isCollection = value instanceof Map || value instanceof Set || value instanceof Date
+  const isArray = Array.isArray(value)
   // One trio per array view, so `rows.indexOf` does not allocate on every read.
-  const locate = Array.isArray(value) ? locateMethods(value) : undefined
+  const locate = isArray ? locateMethods(value) : undefined
+  // Non-frozen shallow shell for plain objects / arrays so frozen properties can return views without invariant errors.
+  const proxyTarget: object = isCollection
+    ? value
+    : isArray
+      ? []
+      : Object.getPrototypeOf(value) === null
+        ? Object.create(null)
+        : {}
   // Assigned before any trap runs. The collection `forEach` reports this view as its collection.
   let view!: object
-  view = new Proxy(value, {
-    get(target, prop, receiver) {
-      if (prop === RAW_TARGET) return target
-      if ((prop === '__proto__' || prop === 'constructor') && !hasOwn(target, prop)) {
-        return Reflect.get(target, prop, target)
+  view = new Proxy(proxyTarget, {
+    get(_target, prop, receiver) {
+      if (prop === RAW_TARGET) return value
+      if ((prop === '__proto__' || prop === 'constructor') && !hasOwn(value, prop)) {
+        return Reflect.get(value, prop, value)
       }
-      if (target instanceof Map || target instanceof Set || target instanceof Date) return readCollection(target, prop, path, view)
+      if (isCollection) return readCollection(value as Map<unknown, unknown> | Set<unknown> | Date, prop, path, view)
       if (locate) {
         if (typeof prop === 'string' && ARRAY_MUTATORS.has(prop)) return () => { throw arrayMutation(path, prop) }
         if (prop === 'indexOf' || prop === 'includes' || prop === 'lastIndexOf') return locate[prop]
       }
-      const raw = Reflect.get(target, prop, receiver)
+      const raw = Reflect.get(value, prop, receiver)
       // Primitives and functions: no descriptor object, no view.
       if (!isGuardable(raw)) return raw
-      const desc = Reflect.getOwnPropertyDescriptor(target, prop)
-      // Frozen data (non-configurable and non-writable). A wrapper is a different value and the proxy throws TypeError.
-      if (desc && desc.configurable === false && desc.writable === false) return raw
       return readonlyValue(raw, at(prop))
     },
-    getOwnPropertyDescriptor(target, prop) {
-      const desc = Reflect.getOwnPropertyDescriptor(target, prop)
+    has(_target, prop) {
+      return Reflect.has(value, prop)
+    },
+    ownKeys() {
+      return Reflect.ownKeys(value)
+    },
+    getPrototypeOf() {
+      return Reflect.getPrototypeOf(value)
+    },
+    getOwnPropertyDescriptor(_target, prop) {
+      if (isArray && prop === 'length') {
+        return { value: value.length, writable: true, enumerable: false, configurable: false }
+      }
+      const desc = Reflect.getOwnPropertyDescriptor(value, prop)
       if (!desc) return undefined
-      if (!desc.configurable && !desc.writable) return desc
-      if ('value' in desc && isGuardable(desc.value)) return { ...desc, value: readonlyValue(desc.value, at(prop)) }
-      return desc
+      if (isCollection) {
+        if (!desc.configurable && !desc.writable) return desc
+        if ('value' in desc && isGuardable(desc.value)) return { ...desc, value: readonlyValue(desc.value, at(prop)) }
+        return desc
+      }
+      if ('value' in desc && isGuardable(desc.value)) {
+        return { ...desc, value: readonlyValue(desc.value, at(prop)), configurable: true }
+      }
+      return desc.configurable ? desc : { ...desc, configurable: true }
     },
     set(_target, prop) {
       throw assignMutation(path, prop)
@@ -135,6 +163,26 @@ export function readonlyValue<V>(value: V, path: string): V {
   return view as V
 }
 
+function peelSetArg(other: unknown): { arg: unknown; isView: boolean; peeledItems?: Set<unknown> } {
+  if (other == null || typeof other !== 'object') return { arg: other, isView: false }
+  const raw = readRawTarget(other)
+  if (raw) return { arg: raw, isView: true }
+  if (other instanceof Set) {
+    let peeledItems: Set<unknown> | undefined
+    const items: unknown[] = []
+    for (const item of other) {
+      const peeled = peelReadonly(item)
+      items.push(peeled)
+      if (peeled !== item) {
+        peeledItems ??= new Set()
+        peeledItems.add(peeled)
+      }
+    }
+    return { arg: peeledItems ? new Set(items) : other, isView: false, peeledItems }
+  }
+  return { arg: other, isView: false }
+}
+
 function readCollection(target: Map<unknown, unknown> | Set<unknown> | Date, prop: PropertyKey, path: string, view: object): unknown {
   // Proxies have no Date/Map/Set internal slot, so Object.prototype.toString would say [object Object]
   // unless @@toStringTag is present. date-fns and similar accept either the tag or instanceof.
@@ -149,6 +197,24 @@ function readCollection(target: Map<unknown, unknown> | Set<unknown> | Date, pro
   }
   if (prop === 'get' && target instanceof Map) {
     return (key: unknown) => guard(raw.call(target, peelReadonly(key)), path)
+  }
+  if (target instanceof Set && typeof prop === 'string') {
+    if (SET_RESULT_OPS.has(prop)) {
+      return (other: unknown) => {
+        const { arg, isView, peeledItems } = peelSetArg(other)
+        const result = raw.call(target, arg) as Set<unknown>
+        const rawOther = isView && arg instanceof Set ? arg : undefined
+        const out = new Set<unknown>()
+        for (const item of result) {
+          const fromStore = target.has(item) || (rawOther !== undefined && rawOther.has(item)) || (peeledItems !== undefined && peeledItems.has(item))
+          out.add(fromStore ? guard(item, path) : item)
+        }
+        return out
+      }
+    }
+    if (SET_PREDICATE_OPS.has(prop)) {
+      return (other: unknown) => raw.call(target, peelSetArg(other).arg)
+    }
   }
   if (prop === 'forEach' && (target instanceof Map || target instanceof Set)) {
     return (callback: (value: unknown, key: unknown, collection: object) => void, thisArg?: unknown) => {

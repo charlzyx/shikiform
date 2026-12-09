@@ -272,6 +272,117 @@ describe('frozen values, identity, and copy', () => {
     expect(boxed.values.box!.n).toBe(1)
   })
 
+  it('keeps child view identity and blocks mutation on shallow-frozen and deep-frozen objects (#19)', () => {
+    const shallowFrozen = Object.freeze({ child: { count: 1 } })
+    const deepFrozen = Object.freeze({ child: Object.freeze({ count: 1 }) })
+    const frozenArr = Object.freeze([{ count: 1 }])
+    const nullProtoFrozen = Object.freeze(Object.assign(Object.create(null), { child: { count: 2 } }))
+    const lockedProp: { child?: { count: number } } = {}
+    Object.defineProperty(lockedProp, 'child', { value: { count: 3 }, writable: false, configurable: false, enumerable: true })
+
+    const form = createEngine<any>({ initialValues: { a: null, b: null, arr: null, np: null, locked: null } })
+    form.batch((d) => {
+      d.a.$value = shallowFrozen
+      d.b.$value = deepFrozen
+      d.arr.$value = frozenArr
+      d.np.$value = nullProtoFrozen
+      d.locked.$value = lockedProp
+    })
+
+    // Identity matches between parent.child and getValue('parent.child')
+    expect(form.getValue('a').child).toBe(form.getValue('a.child'))
+    expect(form.getValue('b').child).toBe(form.getValue('b.child'))
+    expect(form.getValue('arr')[0]).toBe(form.getValue('arr.0'))
+    expect(form.getValue('np').child).toBe(form.getValue('np.child'))
+    expect(form.getValue('locked').child).toBe(form.getValue('locked.child'))
+    expect(Object.getOwnPropertyDescriptor(form.getValue('a'), 'child')?.value).toBe(form.getValue('a.child'))
+    expect(Object.getOwnPropertyDescriptor(form.getValue('arr'), 'length')?.value).toBe(1)
+    expect(Object.getPrototypeOf(form.getValue('np'))).toBeNull()
+    expect(toRaw(form.getValue('a'))).toBe(shallowFrozen)
+    expect(toRaw(form.getValue('a').child)).toBe(shallowFrozen.child)
+
+    // Shallow-frozen and deep-frozen children cannot be mutated silently in dev
+    expect(() => { form.getValue('a').child.count = 999 }).toThrow(ShikiUsageError)
+    expect(() => { form.getValue('b').child.count = 999 }).toThrow(ShikiUsageError)
+    expect(() => { form.getValue('arr')[0].count = 999 }).toThrow(ShikiUsageError)
+    expect(() => { form.getValue('np').child.count = 999 }).toThrow(ShikiUsageError)
+    expect(() => { form.getValue('locked').child.count = 999 }).toThrow(ShikiUsageError)
+    expect(shallowFrozen.child.count).toBe(1)
+    expect(form.getValue('a.child.count')).toBe(1)
+  })
+
+  it('matches production results for ES2025 Set operations on Sets of objects (#19)', () => {
+    const a = { id: 1 }
+    const b = { id: 2 }
+    const c = { id: 3 }
+    const run = (mode: 'development' | 'production') => {
+      vi.stubEnv('NODE_ENV', mode)
+      try {
+        const form = createEngine<{ s1: Set<{ id: number }>; s2: Set<{ id: number }> }>({
+          initialValues: { s1: new Set(), s2: new Set() },
+        })
+        form.batch((d) => {
+          d.s1.$value = new Set([a, b])
+          d.s2.$value = new Set([a])
+        })
+        const s1 = form.getValue('s1') as any
+        const s2 = form.getValue('s2') as any
+        if (typeof s1.union !== 'function') return null
+        const union = s1.union(s2) as Set<{ id: number }>
+        const intersection = s1.intersection(s2) as Set<{ id: number }>
+        const difference = s1.difference(s2) as Set<{ id: number }>
+        const symDiff = s2.symmetricDifference(s1) as Set<{ id: number }>
+        const firstA = [...s1][0]!
+        const plainOther = new Set([firstA, c])
+        const unionWithPlain = s1.union(plainOther) as Set<{ id: number }>
+        return {
+          unionSize: union.size,
+          intersectionSize: intersection.size,
+          differenceSize: difference.size,
+          symDiffSize: symDiff.size,
+          isSubset: s2.isSubsetOf(s1),
+          isNotSubset: s1.isSubsetOf(s2),
+          isSuperset: s1.isSupersetOf(s2),
+          isNotSuperset: s2.isSupersetOf(s1),
+          isDisjointFalse: s1.isDisjointFrom(s2),
+          isDisjointTrue: s1.isDisjointFrom(new Set([c])),
+          unionHasFirstA: union.has(firstA),
+          unionWithPlainSize: unionWithPlain.size,
+          unionWithPlainHasC: unionWithPlain.has(c),
+          unionResult: union,
+          symDiffResult: symDiff,
+        }
+      } finally {
+        vi.unstubAllEnvs()
+      }
+    }
+
+    const prod = run('production')
+    const dev = run('development')
+    if (prod && dev) {
+      expect({ ...dev, unionResult: undefined, symDiffResult: undefined }).toEqual({
+        ...prod,
+        unionResult: undefined,
+        symDiffResult: undefined,
+      })
+      expect(dev.unionSize).toBe(2)
+      expect(dev.intersectionSize).toBe(1)
+      expect(dev.differenceSize).toBe(1)
+      expect(dev.symDiffSize).toBe(1)
+      expect(dev.isSubset).toBe(true)
+      expect(dev.isSuperset).toBe(true)
+      expect(dev.isDisjointFalse).toBe(false)
+      expect(dev.isDisjointTrue).toBe(true)
+      // Returned Set is mutable, while store elements inside it stay guarded in dev
+      dev.unionResult.add(c)
+      expect(dev.unionResult.size).toBe(3)
+      expect(() => { [...dev.unionResult][0]!.id = 99 }).toThrow(ShikiUsageError)
+      expect(() => { [...dev.symDiffResult][0]!.id = 99 }).toThrow(ShikiUsageError)
+      expect(a.id).toBe(1)
+      expect(b.id).toBe(2)
+    }
+  })
+
   it('peels views for indexOf, includes, and deepEqual, and copies through snapshot', async () => {
     const form = createEngine({ initialValues: { rows: [{ id: 'a' }, { id: 'b' }], user: { name: 'Ada' } } })
     const rows = form.getValue('rows')
