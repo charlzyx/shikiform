@@ -153,3 +153,43 @@ describe('#42-2 $omit marks :dirty and re-activating field with externalErrors b
     expect(rootErrorsSeen.at(-1)).toEqual(['Server error'])
   })
 })
+
+describe('#42-3 cached EnumSource.with(params) applies synchronously without debounce/loading', () => {
+  it('switches immediately to cached options, clears invalid value under enumPolicy: clear, and does not flash loading', async () => {
+    vi.useFakeTimers()
+    try {
+      const loader = vi.fn(async (p: string) => [{ label: p, value: p }])
+      const source = EnumSource.from(loader, { debounce: 100 })
+      const engine = createEngine({
+        initialValues: { p: 'A', city: 'A' as string | undefined },
+        enumPolicy: 'clear',
+        effects: [
+          defineEffects<{ p: string; city: string | undefined }>(({ reaction }) => {
+            reaction((d) => { d.city.$enum = source.with(d.p.$value) })
+          }),
+        ],
+      })
+
+      await vi.advanceTimersByTimeAsync(100)
+      expect(engine.binding('city').options).toEqual([{ label: 'A', value: 'A' }])
+      expect(loader).toHaveBeenCalledTimes(1)
+
+      engine.setValue('p', 'B')
+      await vi.advanceTimersByTimeAsync(100)
+      expect(engine.binding('city').options).toEqual([{ label: 'B', value: 'B' }])
+      expect(loader).toHaveBeenCalledTimes(2)
+      engine.setValue('city', 'B')
+
+      // Switch back to cached 'A': options and enumPolicy: 'clear' must apply synchronously
+      engine.setValue('p', 'A')
+      expect(engine.binding('city').loading).toBe(false)
+      expect(engine.binding('city').options).toEqual([{ label: 'A', value: 'A' }])
+      expect(engine.getValue('city')).toBeUndefined()
+      await expect(engine.submit()).resolves.toEqual({ p: 'A', city: undefined })
+      await vi.advanceTimersByTimeAsync(200)
+      expect(loader).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})

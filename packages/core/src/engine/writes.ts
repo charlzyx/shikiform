@@ -428,9 +428,12 @@ export class StateWriter {
     const effectBinding = toEnumBinding(value)
     if (effectBinding) {
       const cached = effectBinding.source.cached(effectBinding.params)
-      if (cached && deepEqual(field.enumOptions, cached)) {
+      if (cached) {
         this.cancelEnumLoad(field)
-        return false
+        if (deepEqual(field.enumOptions, cached)) return false
+        this.deps.store.setEnumOptions(field, cached)
+        this.afterEnum(path)
+        return true
       }
       return this.loadEnum(path, effectBinding)
     }
