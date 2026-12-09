@@ -1,4 +1,10 @@
 {
+  "@shikiform/core": {
+    "createForm": "reference/core.mdx",
+    "defineEffects": "reference/core.mdx",
+    "comboMatch": "reference/core.mdx",
+    "comboOptions": "reference/core.mdx"
+  },
   "@shikiform/react": {
     "useForm": "reference/react-hooks.mdx",
     "typed": "reference/react-hooks.mdx",
@@ -10,6 +16,8 @@
     "useTreeField": "reference/react-hooks.mdx",
     "useIndex": "reference/react-hooks.mdx",
     "useRecord": "reference/react-hooks.mdx",
+    "connect": "reference/react-hooks.mdx",
+    "mapProps": "reference/react-hooks.mdx",
     "useQueryTable": "reference/query-hooks.mdx",
     "useArrayTable": "reference/pro-hooks.mdx",
     "useColumnSettings": "reference/pro-hooks.mdx",
