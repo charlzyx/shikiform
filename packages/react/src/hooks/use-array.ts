@@ -71,7 +71,7 @@ export function useArrayField(name?: string, opts?: { rowKey?: string }): ArrayH
     if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') {
       throw new ShikiUsageError('useArrayField() must render inside <ArrayField> (a row or its container component: ArrayItems / ArrayCards / ArrayTable).')
     }
-    throw new Error('useArrayField() must render inside <ArrayField>')
+    throw new ShikiUsageError('useArrayField() must render inside <ArrayField>')
   }
   const form = useRequiredForm(name != null ? `useArrayField('${name}') / <ArrayField name="${name}">` : 'useArrayField()')
   let path: string | undefined

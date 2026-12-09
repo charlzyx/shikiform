@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Scope hooks: missing context throws ShikiUsageError (with the fix) in development; production throws a plain Error.
+// Scope hooks: missing context throws ShikiUsageError in both development (with the fix) and production.
 import { cleanup, renderHook } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -40,18 +40,31 @@ describe('scope hooks throw ShikiUsageError in development', () => {
   })
 })
 
-describe('production builds skip the usage message but still fail loudly', () => {
+describe('production builds skip the verbose usage hint but still throw ShikiUsageError', () => {
+  it('useRecord throws ShikiUsageError outside a row/tree scope in production', () => {
+    vi.stubEnv('NODE_ENV', 'production')
+    try {
+      const form = createForm({ initialValues: {} })
+      function Wrapper({ children }: { children?: ReactNode }) {
+        return <Form form={form}>{children}</Form>
+      }
+      expect(() => renderHook(() => useRecord(), { wrapper: Wrapper })).toThrow(ShikiUsageError)
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
   it.each<[string, () => unknown]>([
     ['useArrayField', () => useArrayField()],
     ['useIndex', () => useIndex()],
     ['useTreeField', () => useTreeField()],
     ['useShadowForm({ name })', () => useShadowForm({ name: 'rows' })],
     ['useShadowForm({ add })', () => useShadowForm({ add: true })],
-  ])('%s throws a plain Error outside a scope', (_name, hook) => {
+  ])('%s throws ShikiUsageError outside a scope', (_name, hook) => {
     vi.stubEnv('NODE_ENV', 'production')
     try {
+      expect(() => renderHook(hook)).toThrow(ShikiUsageError)
       expect(() => renderHook(hook)).toThrow(/use(ArrayField|Index|TreeField|ShadowForm)/)
-      expect(() => renderHook(hook)).not.toThrow(ShikiUsageError)
     } finally {
       vi.unstubAllEnvs()
     }

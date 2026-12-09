@@ -82,7 +82,7 @@ export function useTreeField(name?: string, opts?: TreeOptions): TreeHandle<unkn
     if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') {
       throw new ShikiUsageError('useTreeField() must render inside a tree node (<TreeField>).')
     }
-    throw new Error('useTreeField() must render inside a tree node (<TreeField>)')
+    throw new ShikiUsageError('useTreeField() must render inside a tree node (<TreeField>)')
   }
   const form = useRequiredForm(name != null ? `useTreeField('${name}') / <TreeField name="${name}">` : 'useTreeField()')
   const treePath = name != null ? resolveName(form, scope, name) : (ctx?.path ?? form.treeRoot(scope.path) ?? scope.path)

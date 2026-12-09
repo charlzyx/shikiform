@@ -14,7 +14,7 @@ export function useIndex(): number {
     if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') {
       throw new ShikiUsageError('useIndex() must render inside an array row (<ArrayField> rows, ArrayTable cells included).')
     }
-    throw new Error('useIndex() must render inside an array row')
+    throw new ShikiUsageError('useIndex() must render inside an array row')
   }
   return scope.index
 }
@@ -30,7 +30,7 @@ export function useRecord<TRow = any>(): TRow {
     if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') {
       throw new ShikiUsageError('useRecord() must render inside an array row (<ArrayField> rows, ArrayTable cells included) or a tree node (<TreeField>).')
     }
-    throw new Error('useRecord() must render inside an array row or tree node')
+    throw new ShikiUsageError('useRecord() must render inside an array row or tree node')
   }
   const path = scope.path
   const select = useCallback((_d: Draft<any>) => form.query(path).$value as TRow, [form, path])
