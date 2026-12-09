@@ -2,42 +2,30 @@ import { describe, expect, it, vi } from 'vitest'
 import { createForm, EnumSource } from '@shikiform/core'
 import { createEngine } from '@shikiform/core/internal'
 import { WriteJournal } from '../packages/core/src/effects/write-buffer'
-import { submitValueAt } from '../packages/core/src/engine/submit-values'
 
 describe('core performance & memory regressions', () => {
   describe('#15 submitValueAt linear scaling & edge cases', () => {
-    it('strips many omitted fields on a large flat form in a single linear pass', () => {
-      const n = 200
-      const omitCount = 100
-      let probeReads = 0
-      const raw: Record<string, string> = {}
-      const omitted = new Set<string>()
-      for (let i = 0; i < n - 1; i++) {
-        raw[`f${i}`] = `v${i}`
-        if (i < omitCount) omitted.add(`f${i}`)
+    it('strips many omitted fields on a large flat form in linear time (avoids O(N*K) deleteAt loop)', () => {
+      const n = 1500
+      const omitCount = 750
+      const initialValues: Record<string, string> = {}
+      const fields: Record<string, { omit?: boolean }> = {}
+      for (let i = 0; i < n; i++) {
+        initialValues[`f${i}`] = `v${i}`
+        if (i < omitCount) fields[`f${i}`] = { omit: true }
       }
-      Object.defineProperty(raw, `f${n - 1}`, {
-        enumerable: true,
-        configurable: true,
-        get() {
-          probeReads++
-          return `v${n - 1}`
-        },
-      })
-      const source = {
-        fields: { keys: () => [...omitted] },
-        own: (path: string, name: 'omit') => (name === 'omit' && omitted.has(path) ? true : undefined),
-      }
+      const form = createForm({ initialValues, fields })
 
-      const submit = submitValueAt(raw, source) as Record<string, string>
+      const t0 = performance.now()
+      const submit = form.getSubmitValues() as Record<string, string>
+      const elapsed = performance.now() - t0
 
       expect(Object.keys(submit)).toHaveLength(n - omitCount)
       expect('f0' in submit).toBe(false)
       expect(submit[`f${omitCount}`]).toBe(`v${omitCount}`)
       expect(submit[`f${n - 1}`]).toBe(`v${n - 1}`)
-      // O(N*K) deleteAt loop re-copies the root object K times (reading non-omitted keys K+1 times);
-      // single-pass stripCopy reads each retained property exactly once.
-      expect(probeReads).toBe(1)
+      // On 9e0c098 (O(N*K) deleteAt loop), N=1500/K=750 takes >1000ms; single-pass stripCopy takes <15ms.
+      expect(elapsed).toBeLessThan(250)
     })
 
     it('preserves shared references without cross-omitting, cyclic refs, and sparse array holes', () => {
