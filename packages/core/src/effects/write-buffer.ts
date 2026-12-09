@@ -20,7 +20,13 @@ export interface WorkingValues {
 export interface WriteBuffer {
   writes: WriteOp[]
   working?: WorkingValues
+  /** State op key → index in `writes` since the last structural write. */
+  stateIndex?: Map<string, number>
+  /** Count of tombstoned slots left by re-ordered UI patch writes. */
+  tombstones?: number
 }
+
+const TOMBSTONE: WriteOp = { key: '', apply: () => false }
 
 type Recording = WriteBuffer & { recordWrites: boolean }
 type PriorPath = (path: string) => string | undefined
@@ -59,8 +65,18 @@ export class WriteJournal {
   batchLayer(fn: () => void): void {
     const tracker = this.stack[this.stack.length - 1]
     const source = tracker ?? this.batch
-    const parent = { writes: source.writes, working: source.working }
-    const child = { writes: source.writes.slice(), working: source.working }
+    const parent: WriteBuffer = {
+      writes: source.writes,
+      working: source.working,
+      stateIndex: source.stateIndex,
+      tombstones: source.tombstones,
+    }
+    const child: WriteBuffer = {
+      writes: source.writes.slice(),
+      working: source.working,
+      stateIndex: source.stateIndex ? new Map(source.stateIndex) : undefined,
+      tombstones: source.tombstones,
+    }
     if (tracker) Object.assign(tracker, child)
     else this.batch = child
     this.depth++
@@ -79,7 +95,11 @@ export class WriteJournal {
     const buffer = this.active
     if (!buffer) return false
     buffer.working = { values, hasStructure: !!structure || !!buffer.working?.hasStructure }
-    if (structure) this.projections.set(op, structure.priorPath)
+    if (structure) {
+      this.projections.set(op, structure.priorPath)
+      // A coordinate means the same row only within one side of a structural edit.
+      buffer.stateIndex?.clear()
+    }
     if (structure?.previous && buffer.writes[buffer.writes.length - 1] === structure.previous) buffer.writes.pop()
     buffer.writes.push(op)
     return true
@@ -89,20 +109,46 @@ export class WriteJournal {
     const buffer = this.active
     if (!buffer) return false
     const { writes } = buffer
-    for (let i = writes.length - 1; i >= 0; i--) {
-      const earlier = writes[i]
-      // A coordinate means the same row only within one side of a structural edit.
-      if (this.projections.has(earlier)) break
-      if (earlier.key !== op.key) continue
-      if (!patch) {
-        writes[i] = op
-        return true
+    if (op.key) {
+      const index = (buffer.stateIndex ??= new Map())
+      const earlier = index.get(op.key)
+      if (earlier !== undefined) {
+        if (!patch || earlier === writes.length - 1) {
+          writes[earlier] = op
+          return true
+        }
+        writes[earlier] = TOMBSTONE
+        buffer.tombstones = (buffer.tombstones ?? 0) + 1
       }
-      writes.splice(i, 1)
-      break
+      index.set(op.key, writes.length)
+      writes.push(op)
+      if ((buffer.tombstones ?? 0) > 64 && buffer.tombstones! * 2 > writes.length) this.compact(buffer)
+      return true
     }
     writes.push(op)
     return true
+  }
+
+  private compact(buffer: WriteBuffer): void {
+    const { writes } = buffer
+    let out = 0
+    let lastBarrier = -1
+    for (let i = 0; i < writes.length; i++) {
+      const op = writes[i]!
+      if (op === TOMBSTONE) continue
+      if (this.projections.has(op)) lastBarrier = out
+      writes[out++] = op
+    }
+    writes.length = out
+    buffer.tombstones = 0
+    const prev = buffer.stateIndex
+    if (!prev) return
+    const next = new Map<string, number>()
+    for (let i = lastBarrier + 1; i < out; i++) {
+      const key = writes[i]!.key
+      if (key && prev.has(key)) next.set(key, i)
+    }
+    buffer.stateIndex = next
   }
 
   /** Actions apply in call order without claiming ownership of a derived state. */

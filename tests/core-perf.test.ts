@@ -53,4 +53,69 @@ describe('core performance & memory regressions', () => {
       expect(out.sparse[2]).toBe('d')
     })
   })
+
+  describe('#16-7 WriteJournal.stageState O(1) dedupe index', () => {
+    it('scales linearly when batch writes thousands of distinct state keys', () => {
+      const n = 5000
+      const initialValues: Record<string, string> = {}
+      for (let i = 0; i < n; i++) initialValues[`f${i}`] = `v${i}`
+      const form = createForm<any>({ initialValues })
+
+      const t0 = performance.now()
+      form.batch((d) => {
+        for (let i = 0; i < n; i++) d[`f${i}`].$disabled = true
+      })
+      const elapsed = performance.now() - t0
+
+      expect(form.query('f0').$disabled).toBe(true)
+      expect(form.query(`f${n - 1}`).$disabled).toBe(true)
+      // Linear-scan dedupe takes >200ms for 5000 distinct state writes; Map-indexed takes <40ms.
+      expect(elapsed).toBeLessThan(80)
+    })
+
+    it('preserves UI patch ordering, nested batch rollback, and structural barriers', () => {
+      const form = createForm<any>({
+        initialValues: {
+          a: '',
+          rows: [{ name: 'r0' }, { name: 'r1' }],
+        },
+      })
+
+      form.batch((d) => {
+        d.a.$componentProps.style = { color: 'red' }
+        d.a.$componentProps = { title: 'fresh', style: { color: 'blue' } }
+        d.a.$componentProps.style = { color: 'green' }
+        expect(() => {
+          form.batch((inner) => {
+            inner.a.$disabled = true
+            inner.a.$componentProps.title = 'rolled-back'
+            throw new Error('rollback')
+          })
+        }).toThrow('rollback')
+        d.a.$disabled = false
+      })
+
+      expect(form.query('a').$disabled).toBe(false)
+      expect(form.query('a').$componentProps).toEqual({ title: 'fresh', style: { color: 'green' } })
+
+      // Structural barrier: state write before and after reorder must not collapse across the barrier.
+      form.batch((d) => {
+        d.rows[0].name.$disabled = true
+        d.rows.$value.reverse()
+        d.rows[0].name.$disabled = false
+      })
+      // Row originally at 0 moved to 1 (disabled=true), row now at 0 got disabled=false.
+      expect(form.query('rows.1.name').$disabled).toBe(true)
+      expect(form.query('rows.0.name').$disabled).toBe(false)
+
+      // Alternating repeated UI patches compact tombstones without losing ordering.
+      form.batch((d) => {
+        for (let i = 0; i < 200; i++) {
+          d.a.$componentProps.x = i
+          d.a.$componentProps.y = i * 2
+        }
+      })
+      expect(form.query('a').$componentProps).toMatchObject({ x: 199, y: 398 })
+    })
+  })
 })
