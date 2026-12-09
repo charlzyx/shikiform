@@ -91,6 +91,9 @@ const effects = defineEffects<{ qty: number; total: number }>(({ reaction }) => 
 - **初值与基线复制**：`initialValues` 入库、`reset(values)` 与 `validate()` 返回副本采用同一套表单复制语义——深拷贝普通对象（保留包括 `__proto__` 在内的自有数据属性，不改变对象原型）、数组、`Date`、`Map` 与 `Set`；`File`、`Blob`、自定义类实例、函数、`Symbol` 与 React 元素保持原引用。需要可被 `structuredClone` / `postMessage` / IndexedDB 序列化的副本时，调用 `snapshot(value)`。
 - **深比较与 `dirty`**：变化检测与 `dirty` 比较按内容递归对比 `Map`（键值逐项）与 `Set`（成员），用 `Object.is` 比较 `Date` 时间戳（两个无效日期视为相等）；`File`、`Blob` 及其他非普通对象按引用比较，替换为新实例时会被识别为变化。
 - **稀疏数组空洞**：数组比较区分“空洞（hole）”与显式 `undefined` 槽位；向稀疏空洞显式写入 `undefined` 视为一次值变化，会触发订阅并影响 `dirty`。
+- **开发期只读视图与引用身份**：开发环境中 effect 外读取的对象、数组、`Map`、`Set`、`Date` 均为按底层对象缓存的只读 Proxy（生产环境返回原值）。重复读取同一对象、冻结对象的子属性（`getValue('a').child === getValue('a.child')`）以及 `Map` / `Set` / `Date` 的方法读取（如 `bag.get === bag.get`）保持引用稳定；ES2025 `Set` 集合方法（`union` / `intersection` / `difference` / `symmetricDifference` / `isSubsetOf` / `isSupersetOf` / `isDisjointFrom`）与生产环境行为一致。需要注意两点开发期差异：
+  - `Date` / `Map` / `Set` 只读视图是 Proxy，不具备原生内部槽，直接调用 `Date.prototype.getTime.call(view)`、`Map.prototype.get.call(view)`、`Set.prototype.has.call(view)` 在开发环境会抛 `TypeError`（生产环境正常）。请直接调用视图方法（如 `view.getTime()`、`view.get(key)`）或先用 `toRaw(view)` 解包。
+  - 在 `batch` / `reaction` 中按引用写入外部常量对象（如 `d.cfg.$value = CONST`）时，开发环境 `getValue('cfg')` 返回缓存的只读视图（与 `CONST` 不是 `===`，生产环境是 `===`）；Standard Schema 收到的是原始快照，而 `getValue` / `useField` 返回只读视图。需要与外部引用做 `===` 比较，或在 Schema 与 UI 间共享 `Set` / `WeakMap` 键时，先调用 `toRaw(value)`。
 
 ## EnumSource
 
