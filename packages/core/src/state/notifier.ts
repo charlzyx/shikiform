@@ -17,6 +17,8 @@ export class Notifier {
   private pendingStruct = new Set<string>()
   private pendingDepNotify = new Set<string>()
   private pendingPrune = new Set<string>()
+  private dirtyPaths = new Set<string>()
+  private dirtyReset = false
   private debugVersion = 0
   private metaVersion = 0
   private pendingMeta = false
@@ -97,6 +99,25 @@ export class Notifier {
   bumpPath(path: string): void {
     this.pathVersion.set(path, (this.pathVersion.get(path) ?? 0) + 1)
     this.pendingPaths.add(path)
+    if (!path || this.dirtyPaths.size > 256) {
+      this.dirtyReset = true
+      this.dirtyPaths.clear()
+    } else if (!this.dirtyReset) {
+      this.dirtyPaths.add(path)
+    }
+  }
+
+  /** Paths bumped since the last drain, or `null` when root or >256 paths changed (triggers full dirty scan). */
+  takeDirtyPaths(): Set<string> | null {
+    if (this.dirtyReset) {
+      this.dirtyReset = false
+      this.dirtyPaths.clear()
+      return null
+    }
+    if (!this.dirtyPaths.size) return EMPTY_DIRTY_PATHS
+    const out = this.dirtyPaths
+    this.dirtyPaths = new Set()
+    return out
   }
 
   bumpStructure(path: string): void {
@@ -168,6 +189,8 @@ export class Notifier {
     }
   }
 }
+
+const EMPTY_DIRTY_PATHS = new Set<string>()
 
 function addListener(map: Map<string, Set<() => void>>, key: string, listener: () => void): () => void {
   let set = map.get(key)

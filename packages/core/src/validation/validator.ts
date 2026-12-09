@@ -91,7 +91,7 @@ export class Validator {
     return true
   }
 
-  noteFlags(path: string, names: readonly FlagName[]): void { noteFlagChange(this as unknown as InactiveHost, path, names) }
+  noteFlags(path: string, names: readonly FlagName[]): void { if (names.includes('omit')) this.store.skipVersion++; noteFlagChange(this as unknown as InactiveHost, path, names) }
   triggersFor(path: string): ValidateTrigger[] { return this.store.get(path)?.triggers ?? this.deps.options.validateTrigger ?? ['onBlur', 'onSubmit'] }
 
   async validate(path?: ValidateScope): Promise<FieldError[]> {
@@ -272,7 +272,7 @@ export class Validator {
       if (!live()) return
       field.schemaErrors = []
       this.schemaByPath.delete(field.path)
-      if (field.externalErrors.length) field.externalErrors = []
+      if (field.externalErrors.length) store.setExternalErrors(field, [])
       this.setFieldValidating(field, false)
       return { current: live, issues: [] }
     }
@@ -536,8 +536,7 @@ export class Validator {
     if (!field) return
     this.discardInflight(field)
     this.schemaByPath.delete(path)
-    this.store.setEnumOptions(field, undefined)
-    this.store.fields.delete(path)
+    this.store.drop(path, field)
     this.deps.notifier.bumpPath(path)
     this.deps.notifier.prunePath(path)
     this.deps.scheduler.bumpMeta()
@@ -551,7 +550,7 @@ export class Validator {
       this.setValidating(false)
     }
     this.attempts.clearUnder(path)
-    if (!path) this.schemaByPath = new Map()
+    if (!path) { this.schemaByPath = new Map(); this.store.externalErrorCount = 0 }
     else for (const key of this.schemaByPath.keys()) {
       if (key === path || key.startsWith(path + '.')) this.schemaByPath.delete(key)
     }
@@ -601,7 +600,7 @@ export class Validator {
       const path = normalizePath(input)
       const field = this.store.ensure(path)
       if (deepEqual(field.externalErrors, messages)) continue
-      field.externalErrors = messages.slice()
+      this.store.setExternalErrors(field, messages.slice())
       this.afterErrorChange(path, false)
     }
     if (!scheduler.flushing) {
@@ -617,12 +616,15 @@ export class Validator {
   }
 
   private clearExternalWhere(inScope: (path: string) => boolean): void {
+    if (!this.store.externalErrorCount) return
+    let remaining = 0
     for (const [fieldPath, field] of this.store.fields) {
       if (!field.externalErrors.length) continue
-      if (!inScope(fieldPath)) continue
+      if (!inScope(fieldPath)) { remaining++; continue }
       field.externalErrors = []
       this.afterErrorChange(fieldPath, false)
     }
+    this.store.externalErrorCount = remaining
   }
 
   /** `clearErrors(path?)`: rule, schema and external messages on `path` and descendants. */

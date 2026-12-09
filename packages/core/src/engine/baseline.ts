@@ -19,9 +19,26 @@ import type { Validator } from '../validation/validator'
  * An omitted path is skipped whole, so descendants are ignored with it (they also read `$omit` as true).
  * A hidden field still counts.
  */
+interface SkipIndex {
+  version: number
+  paths: string[]
+  topExact: Set<string>
+  byTop: Map<string, string[]>
+  hasBracket: boolean
+}
+
+interface DirtyCache {
+  values: unknown
+  initial: unknown
+  skipVersion: number
+  dirtyKeys?: Set<string>
+  dirty: boolean
+}
+
 export class Baseline {
   /** Last derived form-level `dirty`, with the inputs it was derived from (values / initial are replaced, never mutated). */
-  private cache?: { values: unknown; initial: unknown; skip: string; dirty: boolean }
+  private cache?: DirtyCache
+  private skipCache?: SkipIndex
   private notified = false
   private readonly baselines = new WeakMap<WriteOp, { values: unknown }>()
 
@@ -82,6 +99,7 @@ export class Baseline {
     if (baseline) store.initial = baseline.values
     const before = store.values
     store.values = values
+    this.cache = undefined
     validator.reset(path, () => resetRowIds(path ?? '', before, values, {
       treeRoot: trees.root(path ?? ''),
       rowKey: (path) => trees.childRowKey(path) ?? arrays.rowKey(path),
@@ -149,27 +167,114 @@ export class Baseline {
 
 
   /**
-   * Exact paths whose values never count as a change: own `omit` and computed fields. Sorted for the cache key.
+   * Exact paths whose values never count as a change: own `omit` and computed fields. Cached by `store.skipVersion`.
    * Descendants are not listed: {@link differsExcept} skips an omitted path's whole subtree, which is the
    * inherited-`omit` set. Listing every descendant would walk ancestors once per field on every compare.
    */
-  private skipPaths(): string[] {
-    const out: string[] = []
+  private getSkipIndex(): SkipIndex {
+    const version = this.store.skipVersion
+    if (this.skipCache?.version === version) return this.skipCache
+    const paths: string[] = []
+    const topExact = new Set<string>()
+    const byTop = new Map<string, string[]>()
+    let hasBracket = false
     for (const [path, field] of this.store.fields) {
-      if (path && (field.computed || this.store.own(path, 'omit') === true)) out.push(path)
+      if (!path) continue
+      if (!field.computed && this.store.own(path, 'omit') !== true) continue
+      paths.push(path)
+      if (path.includes('[')) { hasBracket = true; continue }
+      const dot = path.indexOf('.')
+      if (dot < 0) {
+        topExact.add(path)
+      } else {
+        const top = path.slice(0, dot)
+        let list = byTop.get(top)
+        if (!list) byTop.set(top, (list = []))
+        list.push(path)
+      }
     }
-    return out.sort()
+    paths.sort()
+    return (this.skipCache = { version, paths, topExact, byTop, hasBracket })
+  }
+
+  private topKeyDiffers(
+    values: Record<string, unknown>,
+    initial: Record<string, unknown>,
+    key: string,
+    skip: SkipIndex,
+  ): boolean {
+    if (skip.topExact.has(key)) return false
+    const inValues = hasOwn(values, key)
+    const inInitial = hasOwn(initial, key)
+    if (inValues !== inInitial) return true
+    if (!inValues) return false
+    const sub = skip.byTop.get(key)
+    if (!sub) return !deepEqual(values[key], initial[key])
+    return differsExcept(values[key], initial[key], key, sub)
   }
 
   formDirty(): boolean {
     if (this.store.own('', 'omit') === true) return false
-    const { values, initial } = this.store
-    const skip = this.skipPaths()
-    const key = JSON.stringify(skip)
+    const { values, initial, skipVersion } = this.store
     const cached = this.cache
-    if (cached && cached.values === values && cached.initial === initial && cached.skip === key) return cached.dirty
-    const dirty = differsExcept(values, initial, '', skip)
-    this.cache = { values, initial, skip: key, dirty }
+    if (cached && cached.values === values && cached.initial === initial && cached.skipVersion === skipVersion) {
+      this.notifier.takeDirtyPaths()
+      return cached.dirty
+    }
+    const skip = this.getSkipIndex()
+    if (
+      !skip.hasBracket &&
+      cached?.dirtyKeys &&
+      cached.initial === initial &&
+      cached.skipVersion === skipVersion &&
+      isPlainObject(values) &&
+      isPlainObject(initial)
+    ) {
+      const changed = this.notifier.takeDirtyPaths()
+      if (changed) {
+        let fallback = false
+        const touchedTops = new Set<string>()
+        for (const p of changed) {
+          if (p.includes('#')) continue
+          if (p.includes('[')) { fallback = true; break }
+          const dot = p.indexOf('.')
+          touchedTops.add(dot < 0 ? p : p.slice(0, dot))
+        }
+        if (!fallback) {
+          const left = values as Record<string, unknown>
+          const right = initial as Record<string, unknown>
+          for (const key of touchedTops) {
+            if (left[key] === values || right[key] === initial) { fallback = true; break }
+            if (this.topKeyDiffers(left, right, key, skip)) cached.dirtyKeys.add(key)
+            else cached.dirtyKeys.delete(key)
+          }
+          if (!fallback) {
+            const dirty = cached.dirtyKeys.size > 0
+            this.cache = { values, initial, skipVersion, dirtyKeys: cached.dirtyKeys, dirty }
+            return dirty
+          }
+        }
+      }
+    }
+    this.notifier.takeDirtyPaths()
+    if (!skip.hasBracket && isPlainObject(values) && isPlainObject(initial)) {
+      const left = values as Record<string, unknown>
+      const right = initial as Record<string, unknown>
+      const dirtyKeys = new Set<string>()
+      let hasCycle = false
+      const keys = new Set([...Object.keys(left), ...Object.keys(right)])
+      for (const key of keys) {
+        if (left[key] === values || right[key] === initial) { hasCycle = true; break }
+        if (this.topKeyDiffers(left, right, key, skip)) dirtyKeys.add(key)
+      }
+      if (!hasCycle) {
+        const dirty = dirtyKeys.size > 0
+        this.cache = { values, initial, skipVersion, dirtyKeys, dirty }
+        return dirty
+      }
+    }
+    const dirty = differsExcept(values, initial, '', skip.paths)
+    this.cache = { values, initial, skipVersion, dirty }
     return dirty
   }
 
@@ -177,14 +282,14 @@ export class Baseline {
    * The value at `path` differs from its initial value, ignoring own-`omit` / computed descendants.
    * A descendant of an omitted field is not dirty. This node's own `omit` does not short-circuit,
    * so the field can be dirty while {@link Baseline.formDirty} skips the path and its subtree.
-   * Walking ancestors is O(depth); the form-level compare still uses {@link skipPaths}.
+   * Walking ancestors is O(depth); the form-level compare still uses {@link getSkipIndex}.
    */
   fieldDirty(path: string): boolean {
     if (this.inheritedOmit(path)) return false
     const current = getAt(this.store.values, path)
     const initial = getAt(this.store.initial, path)
     if (!this.store.parents.has(path)) return !deepEqual(current, initial)
-    return differsExcept(current, initial, path, this.skipPaths())
+    return differsExcept(current, initial, path, this.getSkipIndex().paths)
   }
 
   /** Some ancestor's own `omit` is set. This node's own `omit` does not count. */
@@ -232,6 +337,12 @@ export class Baseline {
 
 const BASELINE_DEP_STATES = new Set(['value', 'structure', 'dirty'])
 const RESET_DEP_STATES = new Set(['value', 'structure', 'dirty', 'errors', 'warnings', 'touched', 'edited', 'validating'])
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const proto = Object.getPrototypeOf(value)
+  return proto === Object.prototype || proto === null
+}
 
 /** Restore `path` from `initial`; delete keys absent in `initial` so `dirty` clears instead of leaving `undefined`. */
 function restoreAt(current: unknown, initial: unknown, path: string | undefined): unknown {

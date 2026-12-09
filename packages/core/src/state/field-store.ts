@@ -39,6 +39,8 @@ export class FieldStore<T = any> {
   validating = false
   enumVersion = 0
   validationVersion = 0
+  skipVersion = 0
+  externalErrorCount = 0
   readonly fields = new Map<string, FieldModel>()
   /** Paths that have at least one descendant field. Used to skip a full scan when a leaf flag changes. */
   readonly parents = new Set<string>()
@@ -71,6 +73,28 @@ export class FieldStore<T = any> {
     const prev = field.enumOptions
     field.enumOptions = options
     if (!sameEnumMembership(prev, options)) this.enumVersion += 1
+  }
+
+  markComputed(path: string): void {
+    const field = this.ensure(path)
+    if (field.computed) return
+    field.computed = true
+    this.skipVersion += 1
+  }
+
+  setExternalErrors(field: FieldModel, messages: string[]): void {
+    const had = field.externalErrors.length > 0
+    field.externalErrors = messages
+    if (had !== (messages.length > 0)) {
+      this.externalErrorCount = Math.max(0, this.externalErrorCount + (had ? -1 : 1))
+    }
+  }
+
+  drop(path: string, field: FieldModel): void {
+    if (field.computed || this.own(path, 'omit') === true) this.skipVersion += 1
+    if (field.externalErrors.length) this.externalErrorCount = Math.max(0, this.externalErrorCount - 1)
+    this.setEnumOptions(field, undefined)
+    this.fields.delete(path)
   }
 
   /** Record all ancestor paths of `path` so parent-level flag/replacement/dirty checks visit it. */

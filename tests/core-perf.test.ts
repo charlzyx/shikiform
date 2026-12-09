@@ -91,7 +91,7 @@ describe('core performance & memory regressions', () => {
     })
 
     it('preserves UI patch ordering, nested batch rollback, and structural barriers', () => {
-      const form = createForm<any>({
+      const form = createEngine<any>({
         initialValues: {
           a: '',
           rows: [{ name: 'r0' }, { name: 'r1' }],
@@ -271,6 +271,75 @@ describe('core performance & memory regressions', () => {
       expect((engine as any).store.fields.size).toBeLessThanOrEqual(5)
       expect((engine as any).notifier.pathVersion.size).toBeLessThanOrEqual(5)
       expect((engine as any).notifier.depVersion.size).toBeLessThanOrEqual(20)
+    })
+  })
+
+  describe('#16-11 single-field edit avoids full-table scans', () => {
+    it('short-circuits clearExternalAround and caches skipPaths/formDirty on single-field edits', () => {
+      const n = 500
+      const initialValues: Record<string, string> = {}
+      const fields: Record<string, { omit?: boolean }> = {}
+      for (let i = 0; i < n; i++) {
+        initialValues[`f${i}`] = `v${i}`
+        fields[`f${i}`] = i === 0 ? { omit: true } : {}
+      }
+      const engine = createEngine<Record<string, string>>({ initialValues, fields })
+      // Trigger initial dirty baseline.
+      expect(engine.dirty).toBe(false)
+
+      const storeFields = (engine as any).store.fields as Map<string, unknown>
+      let mapIterCalls = 0
+      const origIter = storeFields[Symbol.iterator].bind(storeFields)
+      storeFields[Symbol.iterator] = function () {
+        mapIterCalls++
+        return origIter()
+      }
+
+      // Single-field edits with 0 external errors must NOT scan store.fields at all.
+      engine.setValue('f499', 'edited')
+      expect(engine.dirty).toBe(true)
+      engine.setValue('f499', 'edited2')
+      expect(engine.dirty).toBe(true)
+      engine.setValue('f499', 'v499')
+      expect(engine.dirty).toBe(false)
+      // Editing an omitted field stays clean without scanning store.fields.
+      engine.setValue('f0', 'omitted-change')
+      expect(engine.dirty).toBe(false)
+
+      expect(mapIterCalls).toBe(0)
+
+      // External errors still clear accurately and re-enable short-circuit once cleared.
+      engine.setErrors({ f1: 'server error' })
+      expect(engine.errors).toEqual([{ path: 'f1', messages: ['server error'] }])
+      engine.setValue('f1', 'fixed')
+      expect(engine.errors).toEqual([])
+      const callsAfterClear = mapIterCalls
+      engine.setValue('f2', 'next')
+      expect(mapIterCalls).toBe(callsAfterClear)
+    })
+
+    it('keeps formDirty accurate when omit/computed flags change dynamically', () => {
+      const engine = createEngine<{ a: string; b: string; nested: { x: string; secret: string } }>({
+        initialValues: { a: '1', b: '2', nested: { x: 'nx', secret: 's' } },
+        fields: { 'nested.secret': { omit: true } },
+      })
+
+      engine.setValue('nested.secret', 'changed')
+      expect(engine.dirty).toBe(false)
+
+      engine.setValue('nested.x', 'nx2')
+      expect(engine.dirty).toBe(true)
+      engine.setValue('nested.x', 'nx')
+      expect(engine.dirty).toBe(false)
+
+      engine.setValue('a', 'changed-a')
+      expect(engine.dirty).toBe(true)
+      engine.batch((d) => { d.a.$omit = true })
+      expect(engine.dirty).toBe(false)
+      engine.batch((d) => { d.a.$omit = false })
+      expect(engine.dirty).toBe(true)
+      engine.reset()
+      expect(engine.dirty).toBe(false)
     })
   })
 })

@@ -82,7 +82,10 @@ export class Declarations {
       this.validator.reindexSchema(oldIds, newIds)
       const { dropped, moved } = result
       if (dropped.some((model) => model.enumOptions) || moved.some(({ model }) => model.enumOptions)) store.enumVersion += 1
+      let skipChanged = false
       for (const model of dropped) {
+        if (model.computed || store.own(model.path, 'omit') === true) skipChanged = true
+        if (model.externalErrors.length) store.externalErrorCount = Math.max(0, store.externalErrorCount - 1)
         this.validator.discardInflight(model)
         this.onDiscardedEnumLoad?.(model)
         if (model.declaration) this.dormantDeclarations.set(model.path, model.declaration)
@@ -98,10 +101,12 @@ export class Declarations {
         }
       }
       for (const { from, model } of moved) {
+        if (model.computed || store.own(model.path, 'omit') === true) skipChanged = true
         if (!model.declaration) continue
         this.dormantDeclarations.set(from, model.declaration)
         this.stripDeclaration(model)
       }
+      if (skipChanged) store.skipVersion += 1
       if (this.itemTemplates.length && (dropped.length || moved.length)) {
         const occupied = new Set<string>()
         for (const { model } of moved) occupied.add(model.path)

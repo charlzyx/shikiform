@@ -285,7 +285,7 @@ export class StateWriter {
     // A reaction write marks the field computed (excluded from `dirty`), also when the derived value already
     // equals the current one (an initial value that is already right). It stays in the submit payload unless
     // this field is omitted (its own `omit`, or an ancestor's).
-    if (fromReaction) store.ensure(path).computed = true
+    if (fromReaction) store.markComputed(path)
     const before = store.values
     const change = prepared?.before === before ? prepared : newValue(path, value, before)
     if (!change) return false
