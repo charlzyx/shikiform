@@ -148,7 +148,7 @@ export class Scheduler {
 
   reactionScope(): DraftScope | undefined {
     const active = this.current()
-    if (active?.recordWrites && isReactionId(active.id)) return (active.draftScope ??= {})
+    if (active?.recordWrites) return (active.draftScope ??= {})
   }
 
   beginInstall(): void { this.installDepth += 1 }
