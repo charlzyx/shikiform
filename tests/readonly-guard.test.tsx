@@ -383,6 +383,63 @@ describe('frozen values, identity, and copy', () => {
     }
   })
 
+  it('caches Map, Set, Date, and array method references on read-only views like production (#22-6)', () => {
+    const check = (mode: 'development' | 'production') => {
+      vi.stubEnv('NODE_ENV', mode)
+      try {
+        const form = createEngine({
+          initialValues: {
+            bag: new Map<string, number>([['a', 1]]),
+            flags: new Set<string>(['on']),
+            at: new Date(0),
+            rows: [{ id: 1 }],
+          },
+        })
+        const bag = form.getValue('bag') as any
+        const flags = form.getValue('flags') as any
+        const at = form.getValue('at') as any
+        const rows = form.getValue('rows') as any
+        return {
+          mapGet: bag.get === bag.get,
+          mapHas: bag.has === bag.has,
+          mapSet: bag.set === bag.set,
+          mapForEach: bag.forEach === bag.forEach,
+          mapEntries: bag.entries === bag.entries,
+          mapIter: bag[Symbol.iterator] === bag[Symbol.iterator],
+          setHas: flags.has === flags.has,
+          setAdd: flags.add === flags.add,
+          setUnion: typeof flags.union === 'function' ? flags.union === flags.union : true,
+          dateGetTime: at.getTime === at.getTime,
+          dateToISO: at.toISOString === at.toISOString,
+          dateSetTime: at.setTime === at.setTime,
+          arrPush: rows.push === rows.push,
+          arrIndexOf: rows.indexOf === rows.indexOf,
+        }
+      } finally {
+        vi.unstubAllEnvs()
+      }
+    }
+
+    const expected = {
+      mapGet: true,
+      mapHas: true,
+      mapSet: true,
+      mapForEach: true,
+      mapEntries: true,
+      mapIter: true,
+      setHas: true,
+      setAdd: true,
+      setUnion: true,
+      dateGetTime: true,
+      dateToISO: true,
+      dateSetTime: true,
+      arrPush: true,
+      arrIndexOf: true,
+    }
+    expect(check('production')).toEqual(expected)
+    expect(check('development')).toEqual(expected)
+  })
+
   it('peels views for indexOf, includes, and deepEqual, and copies through snapshot', async () => {
     const form = createEngine({ initialValues: { rows: [{ id: 'a' }, { id: 'b' }], user: { name: 'Ada' } } })
     const rows = form.getValue('rows')

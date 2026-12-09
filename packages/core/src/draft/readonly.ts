@@ -86,6 +86,8 @@ export function readonlyValue<V>(value: V, path: string): V {
   const isArray = Array.isArray(value)
   // One trio per array view, so `rows.indexOf` does not allocate on every read.
   const locate = isArray ? locateMethods(value) : undefined
+  let arrayMutators: Map<string, () => never> | undefined
+  let collectionMethods: Map<PropertyKey, { raw: unknown; fn: unknown }> | undefined
   // Non-frozen shallow shell for plain objects / arrays so frozen properties can return views without invariant errors.
   const proxyTarget: object = isCollection
     ? value
@@ -102,9 +104,20 @@ export function readonlyValue<V>(value: V, path: string): V {
       if ((prop === '__proto__' || prop === 'constructor') && !hasOwn(value, prop)) {
         return Reflect.get(value, prop, value)
       }
-      if (isCollection) return readCollection(value as Map<unknown, unknown> | Set<unknown> | Date, prop, path, view)
+      if (isCollection) {
+        collectionMethods ??= new Map()
+        return readCollection(value as Map<unknown, unknown> | Set<unknown> | Date, prop, path, view, collectionMethods)
+      }
       if (locate) {
-        if (typeof prop === 'string' && ARRAY_MUTATORS.has(prop)) return () => { throw arrayMutation(path, prop) }
+        if (typeof prop === 'string' && ARRAY_MUTATORS.has(prop)) {
+          arrayMutators ??= new Map()
+          let thrower = arrayMutators.get(prop)
+          if (!thrower) {
+            thrower = () => { throw arrayMutation(path, prop) }
+            arrayMutators.set(prop, thrower)
+          }
+          return thrower
+        }
         if (prop === 'indexOf' || prop === 'includes' || prop === 'lastIndexOf') return locate[prop]
       }
       const raw = Reflect.get(value, prop, receiver)
@@ -183,15 +196,41 @@ function peelSetArg(other: unknown): { arg: unknown; isView: boolean; peeledItem
   return { arg: other, isView: false }
 }
 
-function readCollection(target: Map<unknown, unknown> | Set<unknown> | Date, prop: PropertyKey, path: string, view: object): unknown {
+function readCollection(
+  target: Map<unknown, unknown> | Set<unknown> | Date,
+  prop: PropertyKey,
+  path: string,
+  view: object,
+  methods: Map<PropertyKey, { raw: unknown; fn: unknown }>,
+): unknown {
   // Proxies have no Date/Map/Set internal slot, so Object.prototype.toString would say [object Object]
   // unless @@toStringTag is present. date-fns and similar accept either the tag or instanceof.
   if (prop === Symbol.toStringTag) return target instanceof Map ? 'Map' : target instanceof Set ? 'Set' : 'Date'
   const kind = target instanceof Map ? 'Map' : target instanceof Set ? 'Set' : 'Date'
   const mutators = target instanceof Map ? MAP_MUTATORS : target instanceof Set ? SET_MUTATORS : DATE_MUTATORS
-  if (typeof prop === 'string' && mutators.has(prop)) return () => { throw collectionMutation(path, prop, kind) }
+  if (typeof prop === 'string' && mutators.has(prop)) {
+    const hit = methods.get(prop)
+    if (hit && hit.raw === undefined) return hit.fn
+    const fn = () => { throw collectionMutation(path, prop, kind) }
+    methods.set(prop, { raw: undefined, fn })
+    return fn
+  }
   const raw = Reflect.get(target, prop, target)
   if (typeof raw !== 'function') return isGuardable(raw) ? readonlyValue(raw, childPath(path, prop)) : raw
+  const hit = methods.get(prop)
+  if (hit && hit.raw === raw) return hit.fn
+  const fn = wrapCollectionMethod(target, prop, raw, path, view)
+  methods.set(prop, { raw, fn })
+  return fn
+}
+
+function wrapCollectionMethod(
+  target: Map<unknown, unknown> | Set<unknown> | Date,
+  prop: PropertyKey,
+  raw: (...args: any[]) => any,
+  path: string,
+  view: object,
+): unknown {
   if (prop === 'has' && (target instanceof Map || target instanceof Set)) {
     return (key: unknown) => raw.call(target, peelReadonly(key))
   }
