@@ -1,3 +1,5 @@
+import type { AbortSignalLike } from '../shared/abort-signal'
+
 /** One option in a field enum. `children` is for lazy trees. */
 export interface EnumOption {
   label: string
@@ -9,7 +11,7 @@ export interface EnumOption {
 
 /** Passed to an async enum loader. Abort when a newer `with()` supersedes this load. */
 export interface EnumLoadContext {
-  signal: AbortSignal
+  signal: AbortSignalLike
 }
 
 export interface EnumConfig<P> {
@@ -69,7 +71,7 @@ export class EnumSource<P = unknown> {
   }
 
   /** Load options. Concurrent calls for the same key share one request. */
-  async load(params: P, signal: AbortSignal): Promise<EnumOption[]> {
+  async load(params: P, signal: AbortSignalLike): Promise<EnumOption[]> {
     if (typeof this.source !== 'function') return this.source.slice()
     const key = this.key(params)
     const hit = this.cached(params)

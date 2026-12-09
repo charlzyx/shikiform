@@ -2,6 +2,7 @@ import type { EnumOption } from '../enum/enum-source'
 import { readonlyValue } from '../draft/readonly'
 import { formatMessage, type FormMessages } from './messages'
 import { ShikiUsageError, showDraftPath } from '../errors'
+import type { AbortSignalLike } from '../shared/abort-signal'
 import { nearestName } from '../shared/near'
 import { isStandardSchema, schemaIssuePath, type SchemaIssue, type StandardSchemaV1 } from './schema'
 
@@ -21,7 +22,7 @@ export interface ValidateCtx<TRecord = any, TRoot = any> {
   pos?: readonly number[]
   depth?: number
   parentPos?: readonly number[]
-  signal?: AbortSignal
+  signal?: AbortSignalLike
 }
 
 export type RuleMessage = string | null | undefined | Promise<string | null | undefined>
