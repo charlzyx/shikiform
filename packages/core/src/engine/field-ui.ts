@@ -271,18 +271,36 @@ function assignPatched(out: any, key: string, value: unknown): void {
 }
 
 /** `upper` over `lower`: plain objects merge recursively; anything else is taken whole from `upper` when present. */
-export function deepMerge(lower: unknown, upper: unknown): unknown {
+export function deepMerge(
+  lower: unknown,
+  upper: unknown,
+  seenLower = new WeakSet<object>(),
+  seenUpper = new WeakSet<object>(),
+): unknown {
   if (upper === undefined) return lower
   if (!isPlainObject(lower) || !isPlainObject(upper)) return upper
-  const out: Record<string, unknown> = {}
-  for (const key of Object.keys(lower)) {
-    if (!isUnsafeKey(key)) out[key] = lower[key]
+  if (seenLower.has(lower) || seenUpper.has(upper)) {
+    if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') {
+      throw new ShikiUsageError('Cyclic object in UI props ($componentProps / $decoratorProps). Keep UI props acyclic.')
+    }
+    return upper
   }
-  for (const key of Object.keys(upper)) {
-    if (isUnsafeKey(key)) continue
-    out[key] = hasOwn(out, key) ? deepMerge(out[key], upper[key]) : upper[key]
+  seenLower.add(lower)
+  seenUpper.add(upper)
+  try {
+    const out: Record<string, unknown> = {}
+    for (const key of Object.keys(lower)) {
+      if (!isUnsafeKey(key)) out[key] = lower[key]
+    }
+    for (const key of Object.keys(upper)) {
+      if (isUnsafeKey(key)) continue
+      out[key] = hasOwn(out, key) ? deepMerge(out[key], upper[key], seenLower, seenUpper) : upper[key]
+    }
+    return out
+  } finally {
+    seenLower.delete(lower)
+    seenUpper.delete(upper)
   }
-  return out
 }
 
 function resolve(field: UiHolder | undefined, key: UiKey, jsx: unknown, effect: UiEffect | undefined): unknown {
@@ -297,15 +315,34 @@ function resolve(field: UiHolder | undefined, key: UiKey, jsx: unknown, effect: 
 }
 
 /** Structural comparison through plain objects and arrays; identity for functions, elements, instances. */
-function deepSame(a: unknown, b: unknown): boolean {
+function deepSame(
+  a: unknown,
+  b: unknown,
+  left = new WeakMap<object, object>(),
+  right = new WeakSet<object>(),
+): boolean {
   if (Object.is(a, b)) return true
   if (a instanceof Assign || b instanceof Assign) {
-    return a instanceof Assign && b instanceof Assign && deepSame(a.value, b.value)
+    return a instanceof Assign && b instanceof Assign && deepSame(a.value, b.value, left, right)
   }
   if (!isPatchable(a) || !isPatchable(b) || Array.isArray(a) !== Array.isArray(b)) return false
-  const ak = Object.keys(a)
-  if (ak.length !== Object.keys(b).length) return false
-  return ak.every((k) => Object.prototype.hasOwnProperty.call(b, k) && deepSame((a as any)[k], (b as any)[k]))
+  const seen = left.get(a)
+  if (seen || right.has(b)) {
+    if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') {
+      throw new ShikiUsageError('Cyclic object in UI props ($componentProps / $decoratorProps). Keep UI props acyclic.')
+    }
+    return seen === b
+  }
+  left.set(a, b)
+  right.add(b)
+  try {
+    const ak = Object.keys(a)
+    if (ak.length !== Object.keys(b).length) return false
+    return ak.every((k) => hasOwn(b, k) && deepSame((a as any)[k], (b as any)[k], left, right))
+  } finally {
+    left.delete(a)
+    right.delete(b)
+  }
 }
 
 function sameUiEffect(a: UiEffect | undefined, b: UiEffect | undefined): boolean {

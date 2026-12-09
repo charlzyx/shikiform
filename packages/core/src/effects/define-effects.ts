@@ -363,18 +363,45 @@ function listEachNodes(value: unknown, arrayPath: string): EachNode[] {
   const out: EachNode[] = []
   if (!Array.isArray(value)) return out
   const rootKey = arrayPath ? arrayPath.slice(arrayPath.lastIndexOf('.') + 1) : ''
+  const seen = new WeakSet<object>()
   const visit = (arr: unknown[], base: string, depth: number, key: string, posPrefix: number[], parentPath?: string) => {
-    for (let index = 0; index < arr.length; index++) {
-      const path = base ? `${base}.${index}` : String(index)
-      const rel = arrayPath && path.startsWith(`${arrayPath}.`) ? path.slice(arrayPath.length + 1) : path
-      const pos = [...posPrefix, index]
-      out.push({ path, rel, key, index, depth, pos, parentPath })
-      const item = arr[index]
-      if (!isPlainRecord(item)) continue
-      for (const childKey of Object.keys(item)) {
-        const child = item[childKey]
-        if (isObjectArray(child)) visit(child, `${path}.${childKey}`, depth + 1, childKey, pos, path)
+    if (seen.has(arr)) {
+      if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') {
+        throw new ShikiUsageError(
+          `Cyclic array or row in reaction.each/watch.each at "${base || '(root)'}". Keep nested row collections acyclic.`,
+        )
       }
+      return
+    }
+    seen.add(arr)
+    try {
+      for (let index = 0; index < arr.length; index++) {
+        const path = base ? `${base}.${index}` : String(index)
+        const rel = arrayPath && path.startsWith(`${arrayPath}.`) ? path.slice(arrayPath.length + 1) : path
+        const pos = [...posPrefix, index]
+        const item = arr[index]
+        if (isPlainRecord(item) && seen.has(item)) {
+          if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') {
+            throw new ShikiUsageError(
+              `Cyclic array or row in reaction.each/watch.each at "${path}". Keep nested row collections acyclic.`,
+            )
+          }
+          continue
+        }
+        out.push({ path, rel, key, index, depth, pos, parentPath })
+        if (!isPlainRecord(item)) continue
+        seen.add(item)
+        try {
+          for (const childKey of Object.keys(item)) {
+            const child = item[childKey]
+            if (isObjectArray(child)) visit(child, `${path}.${childKey}`, depth + 1, childKey, pos, path)
+          }
+        } finally {
+          seen.delete(item)
+        }
+      }
+    } finally {
+      seen.delete(arr)
     }
   }
   visit(value, arrayPath, 0, rootKey, [])

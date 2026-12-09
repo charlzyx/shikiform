@@ -643,16 +643,35 @@ function isPlainPatchObject(value: unknown): value is Record<string, unknown> {
   return proto === Object.prototype || proto === null
 }
 
-function collectPatchEntries(node: Record<string, unknown>, current: unknown, prefix: string, out: [string, unknown][]): void {
-  const keys = Object.keys(node)
-  if (!keys.length) {
-    if (prefix && !isPlainPatchObject(current)) out.push([prefix, {}])
+function collectPatchEntries(
+  node: Record<string, unknown>,
+  current: unknown,
+  prefix: string,
+  out: [string, unknown][],
+  seen = new WeakSet<object>(),
+): void {
+  if (seen.has(node)) {
+    if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') {
+      throw new ShikiUsageError(
+        `Cyclic object passed to form.patchValues() at "${prefix || '(root)'}". Pass acyclic patch data or use form.setValue() to assign a cyclic reference whole.`,
+      )
+    }
     return
   }
-  for (const key of keys) {
-    const path = appendValueKey(prefix, key)
-    const val = node[key]
-    if (isPlainPatchObject(val)) collectPatchEntries(val, isPlainPatchObject(current) ? current[key] : undefined, path, out)
-    else out.push([path, val])
+  seen.add(node)
+  try {
+    const keys = Object.keys(node)
+    if (!keys.length) {
+      if (prefix && !isPlainPatchObject(current)) out.push([prefix, {}])
+      return
+    }
+    for (const key of keys) {
+      const path = appendValueKey(prefix, key)
+      const val = node[key]
+      if (isPlainPatchObject(val)) collectPatchEntries(val, isPlainPatchObject(current) ? current[key] : undefined, path, out, seen)
+      else out.push([path, val])
+    }
+  } finally {
+    seen.delete(node)
   }
 }
