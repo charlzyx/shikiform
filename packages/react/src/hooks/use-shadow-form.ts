@@ -343,6 +343,7 @@ export function useShadowFormOver<TValues = Record<string, any>, TContext = unkn
         }
         if (ticket === seq.current) {
           seq.current++
+          engineOf(activeFormRef.current).dispose()
           setState((prev) => ({ ...prev, visible: false, submitting: false, context: undefined, target: null }))
         }
         return { ok: true, values }

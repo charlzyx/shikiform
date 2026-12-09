@@ -1,6 +1,6 @@
 import type { ArrayItemOf, ArrayPath } from '@shikiform/core/internal'
 import { ShikiUsageError, showDraftPath } from '@shikiform/core/internal'
-import { useContext, useMemo } from '../compat/react-compat'
+import { useContext, useEffect, useLayoutEffect, useMemo } from '../compat/react-compat'
 import { ArrayContext, useRequiredForm, useScope } from '../context'
 import { useFieldGroupRegistration } from '../field-group'
 import { useOwnMessages, useStructureVersion } from './use-structure'
@@ -99,11 +99,15 @@ function assertArrayValue(path: string, value: unknown): void {
   )
 }
 
+const useCommitEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect
+
 /** {@link useArrayField} for an absolute path, without field-group registration (internal: containers, `useArrayTable`). `null` subscribes to nothing. */
 export function useArrayAt(path: string | null, rowKey?: string): ArrayHandle<unknown> {
   const form = useRequiredForm(path ? `the array '${path}'` : 'useArrayField()')
   useStructureVersion(form, path)
-  if (path) form.registerArray(path, rowKey)
+  useCommitEffect(() => {
+    if (path) form.registerArray(path, rowKey)
+  }, [form, path, rowKey])
   const dragProps = useDragProps<number>(path ?? '', (from, to) => { if (path) form.moveArray(path, from, to) }, String, toIndex)
   const messages = useOwnMessages(form, path)
   const at = path ?? ''
