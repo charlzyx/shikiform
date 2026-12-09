@@ -193,3 +193,28 @@ describe('#42-3 cached EnumSource.with(params) applies synchronously without deb
     }
   })
 })
+
+describe('#42-4 conflicting reaction checks ownership before applying writes', () => {
+  it('throws ShikiConflictError without mutating store values or applying earlier writes in the conflicting batch', () => {
+    const form = createForm({
+      initialValues: { trigger: false, x: 'init', other: 'orig' },
+      effects: [
+        defineEffects<{ trigger: boolean; x: string; other: string }>(({ reaction }) => {
+          reaction((d) => {
+            d.x.$value = 'from-r1'
+          })
+          reaction((d) => {
+            if (!d.trigger.$value) return
+            d.other.$value = 'from-r2-other'
+            d.x.$value = 'from-r2-conflict'
+          })
+        }),
+      ],
+    })
+    expect(form.getValue('x')).toBe('from-r1')
+    expect(form.getValue('other')).toBe('orig')
+    expect(() => form.setValue('trigger', true)).toThrow(ShikiConflictError)
+    expect(form.getValue('x')).toBe('from-r1')
+    expect(form.getValue('other')).toBe('orig')
+  })
+})

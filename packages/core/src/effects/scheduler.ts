@@ -312,6 +312,7 @@ export class Scheduler {
       try {
         if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production' && id && isReactionId(id)) {
           this.lastWrites.set(id, writes.map((op) => op.key).filter(Boolean))
+          for (const op of writes) if (op.key) this.claimOwner(id, op.key, true)
         }
         for (const op of writes) {
           op.apply()
@@ -347,7 +348,7 @@ export class Scheduler {
     else callback(true)
   }
   /** Two different reactions writing the same key is a dev error. Watches may share keys. */
-  private claimOwner(id: string, key: string): void {
+  private claimOwner(id: string, key: string, checkOnly = false): void {
     if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') {
       if (!isReactionId(id)) return
       const owner = this.writeOwners.get(key)
@@ -359,6 +360,7 @@ export class Scheduler {
             `or move the write that is an action ("when X changes, set Y") into watch.`,
         )
       }
+      if (checkOnly) return
       this.writeOwners.set(key, id)
       if (id.startsWith('each:')) {
         let keys = this.ownedByInstance.get(id)
@@ -690,10 +692,5 @@ function describeRunner(id: string, sites: Map<string, string>, deps: Map<string
   return `${kind === 'reaction' ? base : `reaction.${base}`}${row}${site ? ` at ${site}` : ''}: ${parts.join('; ')}`
 }
 
-function isObjectEntry(id: string): boolean {
-  return /^each:\d+@/.test(id)
-}
-
-function list(items: string[]): string {
-  return items.length > 4 ? `${items.slice(0, 4).join(', ')} +${items.length - 4} more` : items.join(', ')
-}
+function isObjectEntry(id: string): boolean { return /^each:\d+@/.test(id) }
+function list(items: string[]): string { return items.length > 4 ? `${items.slice(0, 4).join(', ')} +${items.length - 4} more` : items.join(', ') }
