@@ -3,6 +3,7 @@ import type { Scheduler } from '../effects/scheduler'
 import { createPatchDraft, isPatchable, unwrapDraft } from '../draft/patch'
 import { unwrapReadonly } from '../draft/readonly'
 import { OBJECT_UI_KEYS, type UiEffect, type UiKey } from '../state/field-model'
+import { effectiveFlag, type FlagAncestors } from '../state/flags'
 import type { FieldStore } from '../state/field-store'
 import type { Notifier } from '../state/notifier'
 import type { FieldUiSpec, WriteOp } from '../types'
@@ -177,13 +178,13 @@ export class UiNodes {
   }
 
   /** Effective state for a render. `jsx` is the `<Field ui>` / `<UI>` props layer (never stored). */
-  view(path: string, name: string, jsx: UiJsx | undefined, kind: UiKind): UiNodeView {
+  view(path: string, name: string, jsx: UiJsx | undefined, kind: UiKind, ancestors?: FlagAncestors): UiNodeView {
     const id = uiId(path, name)
     const model = this.models.get(id)
     const out = this.ui.view(id, jsx) as UiNodeView
-    out.visible = uiFlag(model?.visible, jsx?.visible, this.store.effective(path, 'visible'))
-    out.disabled = uiFlag(model?.disabled, jsx?.disabled, this.store.effective(path, 'disabled'))
-    out.readOnly = uiFlag(model?.readOnly, jsx?.readOnly, this.store.effective(path, 'readOnly'))
+    out.visible = uiFlag(model?.visible, jsx?.visible, ancestors ? effectiveFlag(this.store, path, 'visible', undefined, ancestors) : this.store.effective(path, 'visible'))
+    out.disabled = uiFlag(model?.disabled, jsx?.disabled, ancestors ? effectiveFlag(this.store, path, 'disabled', undefined, ancestors) : this.store.effective(path, 'disabled'))
+    out.readOnly = uiFlag(model?.readOnly, jsx?.readOnly, ancestors ? effectiveFlag(this.store, path, 'readOnly', undefined, ancestors) : this.store.effective(path, 'readOnly'))
     if (kind === 'field') {
       if (out.title === undefined || out.description === undefined) {
         const field = this.fieldUi.view(path)

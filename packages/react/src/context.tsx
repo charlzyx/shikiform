@@ -27,10 +27,19 @@ export interface TreeScopeValue {
   rowKey?: string
 }
 
+/** Render-time JSX flag props inherited from enclosing `<ObjectField>` scopes (used during SSR and before commit). */
+export type AncestorFlagsValue = Readonly<Record<string, {
+  visible?: boolean
+  disabled?: boolean
+  readOnly?: boolean
+  omit?: boolean
+}>>
+
 export const FormContext = createContext<FormEngine<any> | null>(null)
 export const ScopeContext = createContext<ScopeValue>({ path: '', index: -1 })
 export const ArrayContext = createContext<ArrayScopeValue | null>(null)
 export const TreeContext = createContext<TreeScopeValue | null>(null)
+export const AncestorFlagsContext = createContext<AncestorFlagsValue | null>(null)
 
 /**
  * Internal: a container's per-row wrapper (`ArrayCards` puts each row in a card). `<ArrayField>` rows are memoized,

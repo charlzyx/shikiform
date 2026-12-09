@@ -2,7 +2,7 @@ import React from 'react'
 import type { ComponentType, ReactNode } from 'react'
 import { createContext, useContext } from '../compat/react-compat'
 import type { FieldUiSpec, UiName } from '@shikiform/core/internal'
-import { useRequiredForm, useScope } from '../context'
+import { AncestorFlagsContext, useRequiredForm, useScope } from '../context'
 import { useFieldKit, withResolvedSlots } from '../field-kit'
 import { useUiNode, type FieldSlot, type RegisteredComponentSlot, type RegisteredDecoratorSlot } from '../hooks/use-field'
 import { normalizeUiSpec } from '@shikiform/core/internal'
@@ -77,8 +77,9 @@ export function UI<C extends ComponentType<any> = ComponentType<any>, D extends 
   const prefix = useIdPrefix()
   useUiNode(form, path, name, 'node')
   const kit = useFieldKit()
+  const ancestorFlags = useContext(AncestorFlagsContext) ?? undefined
   // No default decorator: a `<UI>` is not a field, and the kit's FormItem would wrap a tip.
-  const ui = withResolvedSlots(withDomId(form.uiBinding(path, name, { ...(normalizeUiSpec(slots, `<UI name="${String(name)}">`) as FieldUiSpec), visible, disabled, readOnly }, 'node') as UiBinding, prefix), kit, false)
+  const ui = withResolvedSlots(withDomId(form.uiBinding(path, name, { ...(normalizeUiSpec(slots, `<UI name="${String(name)}">`) as FieldUiSpec), visible, disabled, readOnly }, 'node', ancestorFlags) as UiBinding, prefix), kit, false)
   if (!ui.visible) return null
   const Component = ui.component
   const Decorator = ui.decorator

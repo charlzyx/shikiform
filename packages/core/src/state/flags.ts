@@ -60,6 +60,9 @@ export interface FlagReader {
   get(path: string): FlagCarrier | undefined
 }
 
+/** Render-time ancestor JSX flags (from enclosing `<ObjectField>`), keyed by normalized ancestor path. */
+export type FlagAncestors = Readonly<Record<string, Partial<Record<FlagName, boolean>>>>
+
 /**
  * Effective flag.
  * `visible` / `disabled` / `readOnly`: walk root → self. An explicit `true` turns the flag on,
@@ -69,10 +72,11 @@ export interface FlagReader {
  * opt back in — submit deletes the ancestor, so the subtree cannot be submitted on its own.
  * An unset node with no omitted ancestor stays submitted (`false`).
  */
-export function effectiveFlag(store: FlagReader, path: string, name: FlagName, jsx?: boolean): boolean {
+export function effectiveFlag(store: FlagReader, path: string, name: FlagName, jsx?: boolean, ancestors?: FlagAncestors): boolean {
   const ownAt = (cursor: string) => {
     const field = store.get(cursor)
-    return cursor === path && jsx !== undefined && !field?.flags[name].fromEffect ? jsx : ownFlag(field, name)
+    const jsxValue = cursor === path && jsx !== undefined ? jsx : ancestors?.[cursor]?.[name]
+    return jsxValue !== undefined && !field?.flags[name].fromEffect ? jsxValue : ownFlag(field, name)
   }
   if (name === 'omit') {
     for (const cursor of selfAndAncestors(path)) {

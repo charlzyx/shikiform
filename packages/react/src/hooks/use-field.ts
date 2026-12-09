@@ -7,7 +7,7 @@ import { uiId } from '@shikiform/core/internal'
 import type { RulesInput } from '@shikiform/core/internal'
 import { ShikiUsageError } from '@shikiform/core/internal'
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from '../compat/react-compat'
-import { useRequiredForm, useScope } from '../context'
+import { AncestorFlagsContext, useRequiredForm, useScope } from '../context'
 import { useFieldGroupRegistration } from '../field-group'
 import { applyJsxField, claimPrimaryField, leasePath, type JsxFieldLease } from './field-lifecycle'
 import { useIdPrefix, withDomId } from '../id-prefix'
@@ -285,11 +285,12 @@ export function useNamedField(name: string, options?: UseFieldOptions, primaryFi
     onChange: (value: unknown) => form.setValue(path as never, value as never),
     onBlur: () => form.blur(path),
   }), [form, path])
+  const ancestorFlags = useContext(AncestorFlagsContext) ?? undefined
   if (ui) {
     // A second UI of a field brings its own decorator; the kit default is for the field itself.
-    return withResolvedSlots(withDomId({ ...form.uiBinding(path, ui, uiJsx(options!, path), 'field'), ...handlers } as unknown as FieldBinding<any>, prefix), kit, false)
+    return withResolvedSlots(withDomId({ ...form.uiBinding(path, ui, uiJsx(options!, path), 'field', ancestorFlags), ...handlers } as unknown as FieldBinding<any>, prefix), kit, false)
   }
-  return withResolvedSlots(withDomId({ ...form.binding(path, options && uiLayer(options, path), options), ...handlers } as FieldBinding<any>, prefix), kit, true)
+  return withResolvedSlots(withDomId({ ...form.binding(path, options && uiLayer(options, path), options, ancestorFlags), ...handlers } as FieldBinding<any>, prefix), kit, true)
 }
 
 const NO_UI = () => () => {}

@@ -7,7 +7,7 @@ import { getAt, normalizePath } from '../shared/path'
 import { submitValueAt, validateResult } from './submit-values'
 import { shownErrors } from '../state/field-model'
 import { asOptions } from '../enum/enum-source'
-import { effectiveFlag, setRootFlag } from '../state/flags'
+import { effectiveFlag, setRootFlag, type FlagAncestors } from '../state/flags'
 import { FieldStore } from '../state/field-store'
 import { Notifier } from '../state/notifier'
 import { ArrayOps } from '../structure/arrays'
@@ -620,12 +620,12 @@ export class FormEngine<T = any, TSubmit = T> implements FormInstance<T, TSubmit
    * Input props for `path`: value, errors, the four flags, touched, dirty, validating, and UI state.
    * `errors` is empty when the field does not validate. `ui` is the render-time JSX layer (`<Field title>`).
    */
-  binding(path: string, ui?: FieldUiSpec, jsx?: Pick<FieldSpec, 'visible' | 'disabled' | 'readOnly' | 'omit' | 'required' | 'enum'>) {
+  binding(path: string, ui?: FieldUiSpec, jsx?: Pick<FieldSpec, 'visible' | 'disabled' | 'readOnly' | 'omit' | 'required' | 'enum'>, ancestors?: FlagAncestors) {
     const store = this.store
     const field = store.get(path)
-    const visible = effectiveFlag(store, path, 'visible', jsx?.visible)
-    const disabled = effectiveFlag(store, path, 'disabled', jsx?.disabled)
-    const readOnly = effectiveFlag(store, path, 'readOnly', jsx?.readOnly)
+    const visible = effectiveFlag(store, path, 'visible', jsx?.visible, ancestors)
+    const disabled = effectiveFlag(store, path, 'disabled', jsx?.disabled, ancestors)
+    const readOnly = effectiveFlag(store, path, 'readOnly', jsx?.readOnly, ancestors)
     const active = visible && !disabled && !readOnly
     return {
       path,
@@ -637,7 +637,7 @@ export class FormEngine<T = any, TSubmit = T> implements FormInstance<T, TSubmit
       visible,
       disabled,
       readOnly,
-      omit: effectiveFlag(store, path, 'omit', jsx?.omit),
+      omit: effectiveFlag(store, path, 'omit', jsx?.omit, ancestors),
       required: (!field?.requiredFromEffect ? jsx?.required : undefined) ?? !!field?.required,
       touched: field?.touched ?? false,
       dirty: path ? this.baseline.fieldDirty(path) : this.baseline.formDirty(),
@@ -657,13 +657,13 @@ export class FormEngine<T = any, TSubmit = T> implements FormInstance<T, TSubmit
    * A named UI on `path`: `'field'` (`<Field ui>`) = the field binding with this instance's flags / UI
    * state and id `<path>--<ui>` (React then adds the `<Form>` prefix: `id` prop or `useId()`); `'node'` (`<UI>`) = only UI state. Subscribe to the UI key and the field path separately.
    */
-  uiBinding(path: string, name: string, jsx: UiJsx | undefined, kind: 'field'): ReturnType<FormEngine['binding']> & { ui: string }
-  uiBinding(path: string, name: string, jsx: UiJsx | undefined, kind: 'node'): UiNodeView & { id: string; ui: string }
-  uiBinding(path: string, name: string, jsx: UiJsx | undefined, kind: UiKind): any {
-    const view = this.uiNodes.view(path, name, jsx, kind)
+  uiBinding(path: string, name: string, jsx: UiJsx | undefined, kind: 'field', ancestors?: FlagAncestors): ReturnType<FormEngine['binding']> & { ui: string }
+  uiBinding(path: string, name: string, jsx: UiJsx | undefined, kind: 'node', ancestors?: FlagAncestors): UiNodeView & { id: string; ui: string }
+  uiBinding(path: string, name: string, jsx: UiJsx | undefined, kind: UiKind, ancestors?: FlagAncestors): any {
+    const view = this.uiNodes.view(path, name, jsx, kind, ancestors)
     const id = uiDomId(path, name)
     if (kind === 'node') return { ...view, id, ui: name }
-    return { ...this.binding(path), ...view, id, ui: name }
+    return { ...this.binding(path, undefined, undefined, ancestors), ...view, id, ui: name }
   }
 
   /** @internal A mounted `<Field ui>` / `<UI>`; returns the release. */

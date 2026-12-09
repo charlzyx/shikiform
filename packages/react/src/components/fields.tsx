@@ -6,7 +6,7 @@ import { engineOf } from '@shikiform/core/internal'
 import type { ArrayPath, Draft, FieldEnum, FieldError, FieldPath, FormEngine, FormInstance, PathValue, UiName } from '@shikiform/core/internal'
 import type { FieldRecord, RulesInput } from '@shikiform/core/internal'
 import { pathOf, type Pos } from '@shikiform/core/internal'
-import { ArrayContext, FormContext, RowWrapContext, ScopeContext, TreeContext, useRequiredForm, useScope } from '../context'
+import { AncestorFlagsContext, ArrayContext, FormContext, RowWrapContext, ScopeContext, TreeContext, useRequiredForm, useScope } from '../context'
 import { useArrayField } from '../hooks/use-array'
 import { FieldContext } from '../field-context'
 import { FieldGroupContext } from '../field-group'
@@ -137,19 +137,21 @@ export function Form<T, TSubmit = T>({ form, children, onSubmit, onInvalid, onSu
       <IdPrefixProvider prefix={prefix}>
         {/* A nested form (a shadow form in a row's modal) starts at its own root, isolated from the host form's scopes and groups. */}
         <ScopeContext.Provider value={ROOT_SCOPE}>
-          <FieldGroupContext.Provider value={null}>
-            <ArrayContext.Provider value={null}>
-              <TreeContext.Provider value={null}>
-                <FieldContext.Provider value={null}>
-                  <UiNodeContext.Provider value={null}>
-                    <form {...rest} id={id} ref={ref} onSubmit={(event) => handleFormSubmit(form, event, { onSubmit, onInvalid, onSubmitError })}>
-                      {kit ? <FieldKit {...kit}>{children}</FieldKit> : children}
-                    </form>
-                  </UiNodeContext.Provider>
-                </FieldContext.Provider>
-              </TreeContext.Provider>
-            </ArrayContext.Provider>
-          </FieldGroupContext.Provider>
+          <AncestorFlagsContext.Provider value={null}>
+            <FieldGroupContext.Provider value={null}>
+              <ArrayContext.Provider value={null}>
+                <TreeContext.Provider value={null}>
+                  <FieldContext.Provider value={null}>
+                    <UiNodeContext.Provider value={null}>
+                      <form {...rest} id={id} ref={ref} onSubmit={(event) => handleFormSubmit(form, event, { onSubmit, onInvalid, onSubmitError })}>
+                        {kit ? <FieldKit {...kit}>{children}</FieldKit> : children}
+                      </form>
+                    </UiNodeContext.Provider>
+                  </FieldContext.Provider>
+                </TreeContext.Provider>
+              </ArrayContext.Provider>
+            </FieldGroupContext.Provider>
+          </AncestorFlagsContext.Provider>
         </ScopeContext.Provider>
       </IdPrefixProvider>
     </FormContext.Provider>
@@ -343,8 +345,24 @@ export function ObjectField<TScope = any>({
     }
     leased.current = applyJsxField(form, path, { visible, disabled, readOnly, omit })
   })
+  const parentFlags = useContext(AncestorFlagsContext)
+  const ancestorFlags = useMemo(() => {
+    if (visible === undefined && disabled === undefined && readOnly === undefined && omit === undefined) {
+      return parentFlags
+    }
+    const own = { ...parentFlags?.[path] }
+    if (visible !== undefined) own.visible = visible
+    if (disabled !== undefined) own.disabled = disabled
+    if (readOnly !== undefined) own.readOnly = readOnly
+    if (omit !== undefined) own.omit = omit
+    return { ...parentFlags, [path]: own }
+  }, [parentFlags, path, visible, disabled, readOnly, omit])
   const next = useMemo(() => ({ path, index: -1 }), [path])
-  return <ScopeContext.Provider value={next}>{children}</ScopeContext.Provider>
+  return (
+    <AncestorFlagsContext.Provider value={ancestorFlags}>
+      <ScopeContext.Provider value={next}>{children}</ScopeContext.Provider>
+    </AncestorFlagsContext.Provider>
+  )
 }
 
 /**
