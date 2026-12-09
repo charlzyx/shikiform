@@ -69,3 +69,87 @@ describe('#42-1 rejected async watch and watch.each expire captured draft', () =
     expect(form.getValue('note')).toBe('init')
   })
 })
+
+describe('#42-2 $omit marks :dirty and re-activating field with externalErrors bumps meta', () => {
+  it('toggling $omit wakes root, ancestor, and descendant $dirty readers', () => {
+    const rootDirty: boolean[] = []
+    const groupDirty: boolean[] = []
+    const childDirty: boolean[] = []
+    const engine = createEngine({
+      initialValues: { group: { a: 'init' } },
+      effects: [
+        defineEffects<{ group: { a: string } }>(({ reaction }) => {
+          reaction((d) => { rootDirty.push(d.$dirty) })
+          reaction((d) => { groupDirty.push(d.group.$dirty) })
+          reaction((d) => { childDirty.push(d.group.a.$dirty) })
+        }),
+      ],
+    })
+    const rootDep = vi.fn()
+    const childDep = vi.fn()
+    engine.subscribeDep(':dirty', rootDep)
+    engine.subscribeDep('group.a:dirty', childDep)
+
+    engine.setValue('group.a', 'changed')
+    expect(rootDirty.at(-1)).toBe(true)
+    expect(groupDirty.at(-1)).toBe(true)
+    expect(childDirty.at(-1)).toBe(true)
+    rootDep.mockClear()
+    childDep.mockClear()
+
+    // Omitting leaf flips root & parent dirty to false
+    engine.batch((d) => { d.group.a.$omit = true })
+    expect(engine.dirty).toBe(false)
+    expect(rootDirty.at(-1)).toBe(false)
+    expect(groupDirty.at(-1)).toBe(false)
+    expect(rootDep).toHaveBeenCalled()
+
+    // Restoring leaf omit flips root & parent dirty back to true
+    engine.batch((d) => { d.group.a.$omit = false })
+    expect(engine.dirty).toBe(true)
+    expect(rootDirty.at(-1)).toBe(true)
+    expect(groupDirty.at(-1)).toBe(true)
+
+    // Omitting ancestor flips descendant $dirty to false
+    engine.batch((d) => { d.group.$omit = true })
+    expect(childDirty.at(-1)).toBe(false)
+    expect(childDep).toHaveBeenCalled()
+
+    // Root $omit toggles root and descendant $dirty
+    engine.batch((d) => { d.group.$omit = false })
+    expect(childDirty.at(-1)).toBe(true)
+    engine.batch((d) => { d.$omit = true })
+    expect(rootDirty.at(-1)).toBe(false)
+    expect(childDirty.at(-1)).toBe(false)
+  })
+
+  it('restoring $visible on a field with externalErrors set while hidden notifies meta, $canSubmit, and $errors', () => {
+    const canSubmitSeen: boolean[] = []
+    const rootErrorsSeen: string[][] = []
+    const engine = createEngine({
+      initialValues: { group: { email: '' } },
+      fields: { 'group.email': { visible: false } },
+      effects: [
+        defineEffects<{ group: { email: string } }>(({ reaction }) => {
+          reaction((d) => { canSubmitSeen.push(d.$canSubmit) })
+          reaction((d) => { rootErrorsSeen.push(d.$errors) })
+        }),
+      ],
+    })
+    const metaListener = vi.fn()
+    engine.subscribeMeta(metaListener)
+
+    engine.setErrors({ 'group.email': 'Server error' })
+    expect(engine.canSubmit).toBe(true)
+    expect(engine.errors).toEqual([])
+    metaListener.mockClear()
+
+    // Restore visibility: external error becomes active
+    engine.batch((d) => { d.group.email.$visible = true })
+    expect(engine.canSubmit).toBe(false)
+    expect(engine.errors).toEqual([{ path: 'group.email', messages: ['Server error'] }])
+    expect(metaListener).toHaveBeenCalled()
+    expect(canSubmitSeen.at(-1)).toBe(false)
+    expect(rootErrorsSeen.at(-1)).toEqual(['Server error'])
+  })
+})
