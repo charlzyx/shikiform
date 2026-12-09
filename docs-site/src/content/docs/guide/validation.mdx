@@ -13,13 +13,23 @@ description: 使用内置规则、Standard Schema（如 Zod）进行同步与异
 | `min` / `max` | 数值上下限校验（含边界值）；配置了 `min` 或 `max` 时，`NaN` 会触发范围错误 |
 | `minLength` / `maxLength` | 字符串长度限制 |
 | `pattern` | 正则表达式匹配；带 `g` / `y` 标志的正则每次都从索引 `0` 匹配，并保留调用方正则的 `lastIndex` |
-| `format: 'email' \| 'url'` | 内置格式校验 |
+| `format: 'email' \| 'url'` | 内置格式校验。注意 `format: 'url'` 仅校验通用的 `scheme://` 前缀（`/^[a-z][a-z0-9+.-]*:\/\//i`），**不限制协议类型**（`ftp://`、`javascript://` 等也会通过）；若链接会渲染到 `<a href>` 或跳转打开，请改用 `pattern` 限定 `http:` / `https:` |
 | `isTrue` | 值必须为 `true`（常用于勾选同意协议） |
 | `validator(value, ctx)` | 自定义校验函数（同步、异步写法一致）：返回非空字符串或 `string[]` 表示报错文案；返回 `false` 表示不通过（用规则 `message` 或默认提示）；返回 `true` / `null` / `undefined` / `''` 表示通过；返回其他值在开发环境抛 `ShikiUsageError`，生产环境按失败处理。`ctx.record` 在数组行内是当前行，否则是父对象；`ctx.parent` 跳过数组层指向上级对象；另提供 `root`、`get(path)` 和 `signal`（读到的是本次校验开始时的值快照）。抛错或 reject 时取异常的 `message` 作为报错文案 |
 | `message` | 自定义该条规则的错误提示文案 |
 | `level: 'warning'` | 设为警告级别：提示写入 `$warnings` / `field.warnings` 并以警告色展示，但**不会阻止提交**，也不会让 `canSubmit` 变 `false`（异步警告不阻塞提交，结果返回后再显示；主动调用 `form.validate()` 仍会等它完成），适合「密码强度偏弱」等软提醒 |
 
 与 Ant Design 和 Formily 一致，ShikiForm 的内置规则中，空值（`''`、`null`、`undefined`）统一只由 `required` 判定；`minLength`、`pattern`、`min`、`format` 等规则遇到空值会直接放行。这样既能保证选填项留空时不报错，也能避免必填项在留空时同时冒出多条错误。对于 Zod 等外部 Schema，空值是否放行取决于 Schema 自身定义（例如 `z.string().min(3)` 会拦截空串，若字段可留空需写 `.optional()` 或 `.or(z.literal(''))`）。
+
+需要只允许 `http://` 或 `https://` 链接（避免 `javascript://`、`data://` 等协议落入 `<a href>`）时，不要单独依赖 `format: 'url'`，直接用 `pattern` 或自定义 `validator` 校验协议白名单：
+
+```ts
+// 仅允许 http / https 协议（空值依然只由 required 判定）
+const httpUrlRule = {
+  pattern: /^https?:\/\/[^\s/$.?#].[^\s]*$/i,
+  message: '请输入以 http:// 或 https:// 开头的链接',
+}
+```
 
 ```tsx preview play=schema
 import { useState } from 'react';

@@ -8,6 +8,15 @@ description: "Configure rules, asynchronous validators, schemas and server error
 Declare rules on `<Field>` or in `fields`:
 
 - **Empty values** (`''`, `null`, `undefined`) are checked only by `required` (`min`, `max`, `minLength`, `pattern`, and `format` pass empty values). When `min` or `max` is set, `NaN` fails the range check. Regexes with `g` or `y` flags always test from index `0` without changing your `lastIndex`.
+- **URL format (`format: 'url'`)**: checks only the generic `scheme://` prefix (`/^[a-z][a-z0-9+.-]*:\/\//i`) and does **not** restrict the protocol — schemes such as `ftp://` or `javascript://` pass. When rendering user input into `<a href>` or navigating to it, enforce an `http:` / `https:` allowlist with `pattern` (or a custom `validator`):
+
+```ts
+// Restrict to http:// or https:// (empty values are still checked only by required)
+const httpUrlRule = {
+  pattern: /^https?:\/\/[^\s/$.?#].[^\s]*$/i,
+  message: 'Enter a URL starting with http:// or https://',
+}
+```
 - **Warnings** (`level: 'warning'`) write messages to `$warnings` / `field.warnings` without blocking submission or turning `canSubmit` off. Async warnings can finish after `submit()` resolves, while explicit `form.validate()` still waits for them.
 - **Custom `validator(value, ctx)`** works the same for sync and async functions: return a non-empty string or `string[]` to fail with those messages; return `false` to fail with the rule's `message` (or fallback); return `true`, `null`, `undefined`, or `''` to pass. Any other return value throws `ShikiUsageError` in development (and fails with the fallback message in production).
 - **Dynamic `$rules`** in effects expects an array of rule objects (assign `[]` to clear). Invalid values throw `ShikiUsageError` in development and are ignored in production.
