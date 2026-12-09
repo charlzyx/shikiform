@@ -12,9 +12,11 @@ export class Notifier {
   private pathVersion = new Map<string, number>()
   private structVersion = new Map<string, number>()
   private depVersion = new Map<string, number>()
+  private depsByPath = new Map<string, Set<string>>()
   private pendingPaths = new Set<string>()
   private pendingStruct = new Set<string>()
   private pendingDepNotify = new Set<string>()
+  private pendingPrune = new Set<string>()
   private debugVersion = 0
   private metaVersion = 0
   private pendingMeta = false
@@ -104,8 +106,23 @@ export class Notifier {
 
   /** A tracked `$` key changed (`path:value`, `:meta`, …). */
   bumpDep(dep: string): void {
-    this.depVersion.set(dep, (this.depVersion.get(dep) ?? 0) + 1)
+    const prev = this.depVersion.get(dep)
+    if (prev === undefined) {
+      const at = dep.lastIndexOf(':')
+      if (at > 0) {
+        const path = dep.slice(0, at)
+        let set = this.depsByPath.get(path)
+        if (!set) this.depsByPath.set(path, (set = new Set()))
+        set.add(dep)
+      }
+    }
+    this.depVersion.set(dep, (prev ?? 0) + 1)
     this.pendingDepNotify.add(dep)
+  }
+
+  /** Reclaim unsubscribed version entries for a dropped path after pending notifications flush. */
+  prunePath(path: string): void {
+    if (path) this.pendingPrune.add(path)
   }
 
   bumpMeta(): void {
@@ -131,6 +148,24 @@ export class Notifier {
     this.pendingDepNotify.clear()
     for (const dep of deps) this.depListeners.get(dep)?.forEach((fn) => fn())
     this.debugListeners.forEach((fn) => fn())
+    if (this.pendingPrune.size) {
+      const prune = [...this.pendingPrune]
+      this.pendingPrune.clear()
+      for (const path of prune) {
+        if (!this.pathListeners.has(path)) this.pathVersion.delete(path)
+        if (!this.structListeners.has(path)) this.structVersion.delete(path)
+        const pathDeps = this.depsByPath.get(path)
+        if (pathDeps) {
+          for (const dep of pathDeps) {
+            if (!this.depListeners.has(dep)) {
+              this.depVersion.delete(dep)
+              pathDeps.delete(dep)
+            }
+          }
+          if (!pathDeps.size) this.depsByPath.delete(path)
+        }
+      }
+    }
   }
 }
 

@@ -24,6 +24,8 @@ export interface EnumConfig<P> {
 }
 
 const ENUM_SOURCE = Symbol.for('shikiform.enumSource')
+/** Upper bound on cached parameter entries per EnumSource (LRU eviction after pruning expired entries). */
+const MAX_CACHE_ENTRIES = 500
 
 /**
  * Static list or async loader.
@@ -64,10 +66,35 @@ export class EnumSource<P = unknown> {
 
   /** Cached options, or `undefined` when missing or past `staleTime`. */
   cached(params: P): EnumOption[] | undefined {
-    const hit = this.cache.get(this.key(params))
+    const key = this.key(params)
+    const hit = this.cache.get(key)
     if (!hit) return undefined
-    if (this.config.staleTime != null && Date.now() - hit.at > this.config.staleTime) return undefined
+    if (this.config.staleTime != null && Date.now() - hit.at > this.config.staleTime) {
+      this.cache.delete(key)
+      return undefined
+    }
+    this.cache.delete(key)
+    this.cache.set(key, hit)
     return hit.options
+  }
+
+  private writeCache(key: string, options: EnumOption[]): void {
+    const now = Date.now()
+    const staleTime = this.config.staleTime
+    if (this.cache.has(key)) this.cache.delete(key)
+    if (staleTime != null) {
+      const sweepAll = this.cache.size >= MAX_CACHE_ENTRIES
+      for (const [k, entry] of this.cache) {
+        if (now - entry.at > staleTime) this.cache.delete(k)
+        else if (!sweepAll) break
+      }
+    }
+    this.cache.set(key, { at: now, options })
+    while (this.cache.size > MAX_CACHE_ENTRIES) {
+      const oldest = this.cache.keys().next().value
+      if (oldest === undefined) break
+      this.cache.delete(oldest)
+    }
   }
 
   /** Load options. Concurrent calls for the same key share one request. */
@@ -83,7 +110,7 @@ export class EnumSource<P = unknown> {
       const promise = Promise.resolve(this.source(params, { signal: controller.signal })).then((options) => {
         controller.signal.throwIfAborted()
         const list = options.slice()
-        this.cache.set(key, { at: Date.now(), options: list })
+        this.writeCache(key, list)
         return list
       }).finally(() => {
         if (this.inflight.get(key)?.controller === controller) this.inflight.delete(key)

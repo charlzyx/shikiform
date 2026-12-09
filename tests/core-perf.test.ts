@@ -1,30 +1,43 @@
 import { describe, expect, it, vi } from 'vitest'
-import { createForm } from '@shikiform/core'
+import { createForm, EnumSource } from '@shikiform/core'
 import { createEngine } from '@shikiform/core/internal'
+import { WriteJournal } from '../packages/core/src/effects/write-buffer'
+import { submitValueAt } from '../packages/core/src/engine/submit-values'
 
 describe('core performance & memory regressions', () => {
   describe('#15 submitValueAt linear scaling & edge cases', () => {
-    it('strips many omitted fields on a large flat form in linear time', () => {
-      const n = 2000
-      const omitCount = 1000
-      const initialValues: Record<string, string> = {}
-      const fields: Record<string, { omit?: boolean }> = {}
-      for (let i = 0; i < n; i++) {
-        initialValues[`f${i}`] = `v${i}`
-        if (i < omitCount) fields[`f${i}`] = { omit: true }
+    it('strips many omitted fields on a large flat form in a single linear pass', () => {
+      const n = 200
+      const omitCount = 100
+      let probeReads = 0
+      const raw: Record<string, string> = {}
+      const omitted = new Set<string>()
+      for (let i = 0; i < n - 1; i++) {
+        raw[`f${i}`] = `v${i}`
+        if (i < omitCount) omitted.add(`f${i}`)
       }
-      const form = createForm({ initialValues, fields })
+      Object.defineProperty(raw, `f${n - 1}`, {
+        enumerable: true,
+        configurable: true,
+        get() {
+          probeReads++
+          return `v${n - 1}`
+        },
+      })
+      const source = {
+        fields: { keys: () => [...omitted] },
+        own: (path: string, name: 'omit') => (name === 'omit' && omitted.has(path) ? true : undefined),
+      }
 
-      const t0 = performance.now()
-      const submit = form.getSubmitValues() as Record<string, string>
-      const elapsed = performance.now() - t0
+      const submit = submitValueAt(raw, source) as Record<string, string>
 
       expect(Object.keys(submit)).toHaveLength(n - omitCount)
       expect('f0' in submit).toBe(false)
       expect(submit[`f${omitCount}`]).toBe(`v${omitCount}`)
       expect(submit[`f${n - 1}`]).toBe(`v${n - 1}`)
-      // O(N*K) deleteAt loop takes >1000ms for N=2000/K=1000; linear single-pass takes <10ms.
-      expect(elapsed).toBeLessThan(100)
+      // O(N*K) deleteAt loop re-copies the root object K times (reading non-omitted keys K+1 times);
+      // single-pass stripCopy reads each retained property exactly once.
+      expect(probeReads).toBe(1)
     })
 
     it('preserves shared references without cross-omitting, cyclic refs, and sparse array holes', () => {
@@ -56,22 +69,25 @@ describe('core performance & memory regressions', () => {
   })
 
   describe('#16-7 WriteJournal.stageState O(1) dedupe index', () => {
-    it('scales linearly when batch writes thousands of distinct state keys', () => {
-      const n = 5000
-      const initialValues: Record<string, string> = {}
-      for (let i = 0; i < n; i++) initialValues[`f${i}`] = `v${i}`
-      const form = createForm<any>({ initialValues })
-
-      const t0 = performance.now()
-      form.batch((d) => {
-        for (let i = 0; i < n; i++) d[`f${i}`].$disabled = true
+    it('dedupes thousands of distinct state keys in O(1) per write via Map index', () => {
+      const n = 500
+      const journal = new WriteJournal([])
+      let keyReads = 0
+      journal.batchLayer(() => {
+        for (let i = 0; i < n; i++) {
+          const name = `f${i}:disabled`
+          journal.stageState({
+            get key() {
+              keyReads++
+              return name
+            },
+            apply: () => true,
+          }, false)
+        }
       })
-      const elapsed = performance.now() - t0
-
-      expect(form.query('f0').$disabled).toBe(true)
-      expect(form.query(`f${n - 1}`).$disabled).toBe(true)
-      // Linear-scan dedupe takes >200ms for 5000 distinct state writes; Map-indexed takes <40ms.
-      expect(elapsed).toBeLessThan(80)
+      // Reverse linear scan reads earlier.key N*(N-1)/2 = 124,750 times; Map index is O(N).
+      expect(keyReads).toBeLessThanOrEqual(n * 4)
+      expect(journal.takeBatch().writes).toHaveLength(n)
     })
 
     it('preserves UI patch ordering, nested batch rollback, and structural barriers', () => {
@@ -122,7 +138,7 @@ describe('core performance & memory regressions', () => {
 
   describe('#16-6 Declarations.applyTemplates incremental scaling & semantics', () => {
     it('grows an array sequentially with item templates in linear time without re-running rules on existing rows', () => {
-      const count = 400
+      const count = 200
       const engine = createEngine<any>({
         initialValues: { rows: [] },
         fields: {
@@ -131,14 +147,6 @@ describe('core performance & memory regressions', () => {
         },
       })
       const setRulesSpy = vi.spyOn((engine as any).validator, 'setRules')
-      let templateMs = 0
-      const decl = (engine as any).declarations
-      const origApply = decl.applyItemTemplates.bind(decl)
-      decl.applyItemTemplates = () => {
-        const t0 = performance.now()
-        origApply()
-        templateMs += performance.now() - t0
-      }
 
       for (let i = 0; i < count; i++) {
         engine.pushArray('rows', { id: `r${i}`, name: `n${i}`, price: i })
@@ -147,9 +155,8 @@ describe('core performance & memory regressions', () => {
       expect(engine.query('rows.0.name').$required).toBe(true)
       expect(engine.query(`rows.${count - 1}.name`).$required).toBe(true)
       expect(engine.query(`rows.${count - 1}.price`).$rules).toEqual([{ min: 0 }])
-      // Before fix: setRules ran N*(N+1)/2 = 80,200 times (~130ms). Incremental runs exactly N = 400 times (~3ms).
+      // Before fix: setRules ran N*(N+1)/2 = 20,100 times. Incremental runs exactly N = 200 times.
       expect(setRulesSpy).toHaveBeenCalledTimes(count)
-      expect(templateMs).toBeLessThan(30)
     })
 
     it('keeps template rules/flags correct across insert, replace, move, remove, shrink, and re-registration', async () => {
@@ -204,6 +211,66 @@ describe('core performance & memory regressions', () => {
       // Re-registering template updates existing rows.
       engine.registerField('rows.*.price', { rules: { min: 10 } })
       expect(engine.query('rows.0.price').$rules).toEqual([{ min: 10 }])
+    })
+  })
+
+  describe('#16-8 bounded caches & dynamic key cleanup', () => {
+    it('evicts expired EnumSource.cache entries and caps cache size with LRU', async () => {
+      const src = EnumSource.from(async (q: string) => [{ label: q, value: q }], { staleTime: 5 })
+      const ac = new AbortController()
+      for (let i = 0; i < 100; i++) await src.load(`q_${i}`, ac.signal)
+      expect((src as any).cache.size).toBe(100)
+
+      await new Promise((r) => setTimeout(r, 15))
+      for (let i = 0; i < 100; i++) expect(src.cached(`q_${i}`)).toBeUndefined()
+      expect((src as any).cache.size).toBe(0)
+
+      // Without staleTime, cache stays bounded and preserves most-recently-used entries.
+      const bounded = EnumSource.from(async (q: string) => [{ label: q, value: q }])
+      for (let i = 0; i < 800; i++) await bounded.load(`k_${i}`, ac.signal)
+      expect((bounded as any).cache.size).toBeLessThanOrEqual(500)
+      expect(bounded.cached('k_799')).toEqual([{ label: 'k_799', value: 'k_799' }])
+      expect(bounded.cached('k_0')).toBeUndefined()
+    })
+
+    it('reclaims FieldStore.fields and Notifier version maps when dynamic object keys are deleted', () => {
+      const engine = createEngine<any>({
+        initialValues: { extra: {} },
+        fields: { 'extra.pinned': { title: 'Pinned' } },
+      })
+
+      for (let i = 0; i < 500; i++) {
+        engine.setValue(`extra.k${i}`, i)
+        engine.batch((d) => { delete d.extra.$value[`k${i}`] })
+      }
+
+      // Only root '' and declared 'extra.pinned' remain in store.fields.
+      expect((engine as any).store.fields.size).toBeLessThanOrEqual(5)
+      expect((engine as any).notifier.pathVersion.size).toBeLessThanOrEqual(5)
+      expect((engine as any).notifier.depVersion.size).toBeLessThanOrEqual(20)
+
+      // Statically declared field stays mounted even if its value is deleted.
+      engine.setValue('extra.pinned', 'hello')
+      engine.batch((d) => { delete d.extra.$value.pinned })
+      expect((engine as any).store.fields.has('extra.pinned')).toBe(true)
+      expect(engine.binding('extra.pinned').title).toBe('Pinned')
+    })
+
+    it('reclaims Notifier versions when array rows are removed after growing', () => {
+      const engine = createEngine<any>({
+        initialValues: { rows: [] },
+        fields: { 'rows.*.name': { required: true } },
+      })
+      for (let i = 0; i < 100; i++) {
+        engine.pushArray('rows', { id: `r${i}`, name: `n${i}` })
+        engine.setValue(`rows.${i}.name`, `edited_${i}`)
+      }
+      for (let i = 99; i >= 0; i--) {
+        engine.removeArray('rows', i)
+      }
+      expect((engine as any).store.fields.size).toBeLessThanOrEqual(5)
+      expect((engine as any).notifier.pathVersion.size).toBeLessThanOrEqual(5)
+      expect((engine as any).notifier.depVersion.size).toBeLessThanOrEqual(20)
     })
   })
 })

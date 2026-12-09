@@ -572,6 +572,7 @@ export class StateWriter {
     this.deps.validator.clearExternalAround(path)
     this.deps.validator.noteReplacement(path, before)
     scheduler.markValueChanged(path, { before, after: store.values, fields: store.fields.keys() })
+    for (const pruned of store.pruneDropped(path)) this.deps.notifier.prunePath(pruned)
     return true
   }
 

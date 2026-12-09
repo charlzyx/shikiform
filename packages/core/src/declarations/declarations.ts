@@ -86,6 +86,16 @@ export class Declarations {
         this.validator.discardInflight(model)
         this.onDiscardedEnumLoad?.(model)
         if (model.declaration) this.dormantDeclarations.set(model.path, model.declaration)
+        this.notifier.prunePath(model.path)
+      }
+      if (oldIds.size > newIds.size) {
+        const liveRowPaths = new Set(newIds.values())
+        for (const oldPath of oldIds.values()) {
+          if (!liveRowPaths.has(oldPath)) {
+            this.notifier.prunePath(oldPath)
+            this.store.parents.delete(oldPath)
+          }
+        }
       }
       for (const { from, model } of moved) {
         if (!model.declaration) continue

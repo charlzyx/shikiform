@@ -539,6 +539,7 @@ export class Validator {
     this.store.setEnumOptions(field, undefined)
     this.store.fields.delete(path)
     this.deps.notifier.bumpPath(path)
+    this.deps.notifier.prunePath(path)
     this.deps.scheduler.bumpMeta()
   }
 

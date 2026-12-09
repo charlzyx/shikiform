@@ -1,7 +1,7 @@
 import { copyData } from '../draft/plain-clone'
 import type { EnumOption } from '../enum/enum-source'
 import { getAt, parentPath } from '../shared/path'
-import { acceptsValidation as pathAcceptsValidation, effectiveFlag, ownFlag, type FlagName } from './flags'
+import { acceptsValidation as pathAcceptsValidation, effectiveFlag, FLAG_NAMES, ownFlag, type FlagName } from './flags'
 import { createFieldModel, type FieldModel } from './field-model'
 
 /** Compare the values accepted by optionIncludes. An absent list imposes no restriction. */
@@ -124,5 +124,71 @@ export class FieldStore<T = any> {
   isUnder(fieldPath: string, path: string): boolean {
     return fieldPath === path || fieldPath.startsWith(path + '.')
   }
+
+  /**
+   * Drop ephemeral field models under a deleted object key. Statically declared, mounted, templated,
+   * effect-owned, or error-carrying models are retained. Returns paths whose version caches may be reclaimed.
+   */
+  pruneDropped(path: string): string[] {
+    if (!path) return []
+    const pruned: string[] = []
+    const self = this.fields.get(path)
+    if (!self) {
+      pruned.push(path)
+    } else if (isPrunableField(self)) {
+      this.fields.delete(path)
+      pruned.push(path)
+    }
+    if (!this.parents.has(path)) return pruned
+    const prefix = path + '.'
+    let keptDescendant = false
+    for (const [fieldPath, field] of [...this.fields]) {
+      if (!fieldPath.startsWith(prefix)) continue
+      if (isPrunableField(field)) {
+        this.fields.delete(fieldPath)
+        this.parents.delete(fieldPath)
+        pruned.push(fieldPath)
+      } else {
+        keptDescendant = true
+      }
+    }
+    if (!keptDescendant) this.parents.delete(path)
+    return pruned
+  }
+}
+
+function isPrunableField(field: FieldModel): boolean {
+  if (!field.path) return false
+  if (
+    field.declaration !== undefined ||
+    field.declaredRules !== undefined ||
+    field.declaredRequired !== undefined ||
+    field.jsxActive ||
+    field.jsxRules !== undefined ||
+    field.jsxRequired !== undefined ||
+    field.jsxEnum !== undefined ||
+    field.templateApplied ||
+    field.rulesFromEffect ||
+    field.requiredFromEffect ||
+    field.enumFromEffect ||
+    field.computed ||
+    field.uiDeclared !== undefined ||
+    field.uiEffect !== undefined ||
+    field.triggers !== undefined ||
+    field.asyncDebounceMs !== undefined ||
+    field.enumOptions !== undefined ||
+    field.enumLoading ||
+    field.validating ||
+    field.warningValidating ||
+    field.errors.length > 0 ||
+    field.warnings.length > 0 ||
+    field.schemaErrors.length > 0 ||
+    field.externalErrors.length > 0
+  ) return false
+  for (const name of FLAG_NAMES) {
+    const slot = field.flags[name]
+    if (slot.declared !== undefined || slot.jsx !== undefined || slot.fromEffect) return false
+  }
+  return true
 }
 
