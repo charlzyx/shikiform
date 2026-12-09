@@ -218,7 +218,7 @@ export class FormEngine<T = any, TSubmit = T> implements FormInstance<T, TSubmit
   submit<R>(onValid: (values: TSubmit) => R | Promise<R>): Promise<SubmitResolved<TSubmit, R>>
   async submit<R>(onValid?: (values: TSubmit) => R | Promise<R>): Promise<TSubmit | SubmitResolved<TSubmit, R>> {
     const { store, scheduler, notifier, validator } = this
-    guardReactionAction(scheduler, 'submit')
+    if (guardReactionAction(scheduler, 'submit')) return undefined as never
     const previous = this.submitValidation
     const check = this.submitValidation = new AbortController()
     store.submitCount += 1

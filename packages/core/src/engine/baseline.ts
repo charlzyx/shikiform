@@ -46,10 +46,10 @@ export class Baseline {
   /** `form.reset()`, `reset(path)`, `reset(values)` (new baseline first). See `FormEngine.reset`. */
   reset(pathOrValues?: string | object): void {
     const { store, scheduler } = this.deps
-    const inReaction = guardReactionAction(scheduler, 'reset')
+    if (guardReactionAction(scheduler, 'reset')) return
     const path = typeof pathOrValues === 'string' ? normalizePath(pathOrValues) : undefined
     const baseline = pathOrValues && typeof pathOrValues === 'object' ? { values: copyData(pathOrValues) } : undefined
-    if (!inReaction && scheduler.writes.recording) {
+    if (scheduler.writes.recording) {
       const ops = scheduler.writes.pending
       let initial = baseline?.values ?? store.initial
       if (!baseline) {

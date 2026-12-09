@@ -218,3 +218,57 @@ describe('#42-4 conflicting reaction checks ownership before applying writes', (
     expect(form.getValue('other')).toBe('orig')
   })
 })
+
+describe('#22-5 guardReactionAction safely ignores synchronous form.reset / form.submit inside reaction in production', () => {
+  it('ignores form.reset() inside reaction in prod without escaping write buffer or cycling', () => {
+    vi.stubEnv('NODE_ENV', 'production')
+    let form!: ReturnType<typeof createForm<{ trigger: boolean; name: string }>>
+    form = createForm({
+      initialValues: { trigger: false, name: 'init' },
+      effects: [defineEffects<{ trigger: boolean; name: string }>(({ reaction }) => {
+        reaction((d) => {
+          if (d.trigger.$value) {
+            d.name.$value = 'derived'
+            form.reset()
+          }
+        })
+      })],
+    })
+    form.setValue('trigger', true)
+    expect(form.getValue('trigger')).toBe(true)
+    expect(form.getValue('name')).toBe('derived')
+
+    // Matching-state reset does not loop into ShikiCycleError
+    let cyclicForm!: ReturnType<typeof createForm<{ a: number }>>
+    cyclicForm = createForm({
+      initialValues: { a: 0 },
+      effects: [defineEffects<{ a: number }>(({ reaction }) => {
+        reaction((d) => {
+          if (d.a.$value === 1) cyclicForm.reset({ a: 1 })
+        })
+      })],
+    })
+    expect(() => cyclicForm.setValue('a', 1)).not.toThrow()
+    expect(cyclicForm.getValue('a')).toBe(1)
+  })
+
+  it('ignores form.submit() inside reaction in prod without incrementing submitCount or calling onValid', async () => {
+    vi.stubEnv('NODE_ENV', 'production')
+    const onValid = vi.fn()
+    let pending: Promise<unknown> | undefined
+    let form!: ReturnType<typeof createForm<{ trigger: boolean }>>
+    form = createForm({
+      initialValues: { trigger: false },
+      effects: [defineEffects<{ trigger: boolean }>(({ reaction }) => {
+        reaction((d) => {
+          if (d.trigger.$value) pending = form.submit(onValid)
+        })
+      })],
+    })
+    form.setValue('trigger', true)
+    expect(await pending).toBeUndefined()
+    expect(form.submitCount).toBe(0)
+    expect(form.submitting).toBe(false)
+    expect(onValid).not.toHaveBeenCalled()
+  })
+})

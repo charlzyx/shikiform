@@ -135,9 +135,10 @@ describe.each(['development', 'production'])('effect callbacks in %s', (environm
       }
 
       expect(trigger).toThrow(aborted)
-      await submission
-      expect(form.getValue('saved')).toBe(call === 'reset' ? 'new baseline' : 'edited before reaction')
-      expect(onValid).toHaveBeenCalledTimes(call === 'submit' ? 1 : 0)
+      expect(await submission).toBeUndefined()
+      expect(form.submitCount).toBe(0)
+      expect(form.getValue('saved')).toBe('edited before reaction')
+      expect(onValid).not.toHaveBeenCalled()
     })
   }
 

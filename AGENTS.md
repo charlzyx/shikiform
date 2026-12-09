@@ -39,7 +39,7 @@ as an array, enumerating it with `Object.keys` / object spread / rest, reading b
 `$requird`; existing own `$`-prefixed data keys still resolve as fields), a write to a read-only state (`$errors`, `$touched`), `d.x.value = …` without `$`, invalid shapes assigned to `$enum` / `$rules` / `$componentProps` / `$decoratorProps`, an unknown rule key
 (`minLenght` → "Did you mean minLength?"), `component={[undefined]}` (an import that resolves to nothing) and
 `<ArrayField>` or array edits over a non-array value. `ShikiConflictError` / `ShikiCycleError` list each reaction involved with its
-call site, the states it reads and the states it writes. Production skips these dev checks by safely ignoring invalid writes / returning `undefined` on missing misspelled `$` states (reaction cycles and ambiguous quoted path writes still throw). Never call `onChange` or `form.setValue` during React render.
+call site, the states it reads and the states it writes. Production skips these dev checks by safely ignoring invalid writes (including synchronous `form.reset`/`submit` inside a `reaction`, where `form.submit()` resolves to `undefined` without running validation or `onValid`, and invalid `$ui(name)` names/keys) / returning `undefined` on missing misspelled `$` states (reaction cycles and ambiguous quoted path writes still throw). Never call `onChange` or `form.setValue` during React render.
 
 ## 2. reaction vs watch
 
