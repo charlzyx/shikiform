@@ -277,8 +277,9 @@ describe('frozen values, identity, and copy', () => {
     const deepFrozen = Object.freeze({ child: Object.freeze({ count: 1 }) })
     const frozenArr = Object.freeze([{ count: 1 }])
     const nullProtoFrozen = Object.freeze(Object.assign(Object.create(null), { child: { count: 2 } }))
-    const lockedProp: { child?: { count: number } } = {}
-    Object.defineProperty(lockedProp, 'child', { value: { count: 3 }, writable: false, configurable: false, enumerable: true })
+    const sealedLocked: { child?: { count: number } } = {}
+    Object.defineProperty(sealedLocked, 'child', { value: { count: 3 }, writable: false, configurable: false, enumerable: true })
+    Object.seal(sealedLocked)
 
     const form = createEngine<any>({ initialValues: { a: null, b: null, arr: null, np: null, locked: null } })
     form.batch((d) => {
@@ -286,7 +287,7 @@ describe('frozen values, identity, and copy', () => {
       d.b.$value = deepFrozen
       d.arr.$value = frozenArr
       d.np.$value = nullProtoFrozen
-      d.locked.$value = lockedProp
+      d.locked.$value = sealedLocked
     })
 
     // Identity matches between parent.child and getValue('parent.child')

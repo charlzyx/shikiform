@@ -13,9 +13,9 @@ import { hasOwn } from '../shared/has-own'
  *
  * `isGuardable` is independent of `isPatchable`. Patch drafts still wrap only plain objects and arrays.
  * `Map`, `Set`, and `Date` are guarded here; other class instances are returned as-is.
- * Plain objects and arrays are proxied over a non-frozen shallow shell so frozen / non-configurable properties
- * still return their cached read-only child view (keeping `parent.child === getValue('parent.child')` and blocking
- * mutations on shallow-frozen children without violating Proxy invariants).
+ * Frozen / sealed / non-extensible objects and arrays are proxied over a non-frozen shallow shell so frozen
+ * properties still return their cached read-only child view (keeping `parent.child === getValue('parent.child')`
+ * and blocking mutations on shallow-frozen children without violating Proxy invariants).
  * Views are not structured-cloneable. `toRaw(value)` is the stored object; `structuredClone(toRaw(value))` is a plain copy.
  */
 
@@ -88,17 +88,19 @@ export function readonlyValue<V>(value: V, path: string): V {
   const locate = isArray ? locateMethods(value) : undefined
   let arrayMutators: Map<string, () => never> | undefined
   let collectionMethods: Map<PropertyKey, { raw: unknown; fn: unknown }> | undefined
-  // Non-frozen shallow shell for plain objects / arrays so frozen properties can return views without invariant errors.
-  const proxyTarget: object = isCollection
-    ? value
-    : isArray
+  // Non-frozen shallow shell for frozen / sealed / non-extensible objects and arrays so frozen properties can
+  // still return cached child views without violating Proxy invariants; normal extensible objects proxy directly.
+  const useShell = !isCollection && !Object.isExtensible(value)
+  const proxyTarget: object = useShell
+    ? isArray
       ? []
       : Object.getPrototypeOf(value) === null
         ? Object.create(null)
         : {}
+    : value
   // Assigned before any trap runs. The collection `forEach` reports this view as its collection.
   let view!: object
-  view = new Proxy(proxyTarget, {
+  const handler: ProxyHandler<object> = {
     get(_target, prop, receiver) {
       if (prop === RAW_TARGET) return value
       if ((prop === '__proto__' || prop === 'constructor') && !hasOwn(value, prop)) {
@@ -123,24 +125,19 @@ export function readonlyValue<V>(value: V, path: string): V {
       const raw = Reflect.get(value, prop, receiver)
       // Primitives and functions: no descriptor object, no view.
       if (!isGuardable(raw)) return raw
+      if (!useShell) {
+        const desc = Reflect.getOwnPropertyDescriptor(value, prop)
+        if (desc && desc.configurable === false && desc.writable === false) return raw
+      }
       return readonlyValue(raw, at(prop))
     },
-    has(_target, prop) {
-      return Reflect.has(value, prop)
-    },
-    ownKeys() {
-      return Reflect.ownKeys(value)
-    },
-    getPrototypeOf() {
-      return Reflect.getPrototypeOf(value)
-    },
     getOwnPropertyDescriptor(_target, prop) {
-      if (isArray && prop === 'length') {
+      if (useShell && isArray && prop === 'length') {
         return { value: value.length, writable: true, enumerable: false, configurable: false }
       }
       const desc = Reflect.getOwnPropertyDescriptor(value, prop)
       if (!desc) return undefined
-      if (isCollection) {
+      if (!useShell) {
         if (!desc.configurable && !desc.writable) return desc
         if ('value' in desc && isGuardable(desc.value)) return { ...desc, value: readonlyValue(desc.value, at(prop)) }
         return desc
@@ -167,7 +164,13 @@ export function readonlyValue<V>(value: V, path: string): V {
           `Replace the value: ${shown} = … in an effect, or form.setValue(${quote(path)}, …) / form.patchValues(…).`,
       )
     },
-  })
+  }
+  if (useShell) {
+    handler.has = (_target, prop) => Reflect.has(value, prop)
+    handler.ownKeys = () => Reflect.ownKeys(value)
+    handler.getPrototypeOf = () => Reflect.getPrototypeOf(value)
+  }
+  view = new Proxy(proxyTarget, handler)
   viewsCreated = true
   ;(globalThis as Record<symbol, unknown>)[VIEWS_CREATED] = true
   viewsAllocated += 1
