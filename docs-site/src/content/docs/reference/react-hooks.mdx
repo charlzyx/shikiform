@@ -13,6 +13,7 @@ description: useForm、useField、useWatch、数组与树 Hooks 的签名、返�
 | 跟随表单语言的内置文案 | `form.message(key)` / [`useFormContext`](#useformcontext) | 不订阅 |
 | 绑定一个输入；无参时读当前字段（自定义控件、装饰器、单元格） | [`useField`](#usefield) | `useField(name)` 订阅该路径；`useField()` 不另订阅（随外层 Field 渲染） |
 | 标签、必填、描述、错误（自己的 UI 库） | [`useFieldDecorator`](#usefielddecorator) | 不另订阅（随外层 Field，或随传入的 binding） |
+| 适配任意受控组件到 `<Field>` | [`connect`](#connect)、[`mapProps`](#mapprops) | 随外层 Field（或 `name` / `field` 绑定） |
 | 提交 / 重置按钮 | headless [`<Submit>`](#submit) / [`<Reset>`](#reset) | 只订阅 `$canSubmit` / `$submitting`（Reset 不订阅值） |
 | 读取选中的值或状态 | [`useWatch`](#usewatch) | selector 实际读取的 `$` 依赖 |
 | 数组行增删、排序和拖动（`dragProps`）；可传 name，也可取最近一层 | [`useArrayField`](#usearrayfield) | 数组结构，不是每个单元格 |
@@ -722,4 +723,94 @@ function MantineInput() {
 
 ```tsx
 <Reset afterReset={(values) => search(values)} asChild><button>重置</button></Reset>
+```
+
+## connect
+
+```ts
+function connect<C extends ComponentType<any>>(
+  target: C,
+  ...enhancers: ConnectEnhancer[]
+): ConnectedComponent<ComponentProps<C>> & ComponentStatics<C>
+```
+
+将任意受控输入组件（原生控件、Ant Design、TDesign、MUI、Mantine、shadcn/ui 或自定义组件）适配为 ShikiForm 字段控件，零 UI 库依赖。
+
+- **字段来源优先级**：依次取显式 `field` 属性（`useField` 返回的 `FieldBinding`）、`name` 属性（内部调用 `useField(name)`），或外层 `<Field>` 上下文（等价于无参 `useField()`）。在 `<Field>` 外且未传 `name` / `field` 时，退化为普通未绑定组件并仅透传调用方 props（开发环境警告一次）。
+- **默认映射**：自动绑定 `value`、`onChange`（默认按 DOM 事件提取 `e.target.value` / `e.target.checked`，非事件则直接取首参）、`onBlur`、`disabled`（`readOnly` 为 `true` 时优先于 `disabled`）、`readOnly` 与 `id`。`options`、`loading`、`status` 默认不透传，按需通过 [`mapProps`](#mapprops) 开启。
+- **Props 合并与稳定回调**：字段 `componentProps`（`fields` ← JSX ← `$componentProps`）合并在调用方显式 props 下方；`connect` 生成的事件回调（`onChange` / `onBlur` / `blurOn` 目标）在组件挂载期间保持稳定引用。
+- **`onBlur` 类型守卫**：若目标组件 props 显式省略了 `onBlur`，TypeScript 会要求在 `mapProps` 中声明 `blurOn`（如 `'onOpenChange'` / `'onChange'` / `{ prop, when? }`）或显式 `onBlur: false`，避免失焦校验静默失效。
+- **Ref 与静态成员**：自动通过 `forwardRef` 转发 `ref`，并将原组件的静态属性（如 `Select.Option`、`Input.Search`）提升到适配后的组件上。
+
+```tsx
+import { connect, mapProps } from '@shikiform/react'
+
+const MyInput = connect(NativeInput)
+const MySwitch = connect(NativeSwitch, mapProps({ value: 'checked', readOnly: 'disabled', onBlur: false }))
+const MySelect = connect(PopupSelect, mapProps({ options: 'options', loading: 'loading', blurOn: 'onOpenChange' }))
+```
+
+完整组件库接入模板见 [接入组件库](/guide/headless#接自己的组件库)。
+
+## mapProps
+
+```ts
+function mapProps(
+  ...args: Array<PropsMapping | PropsTransform>
+): ConnectEnhancer
+
+type FieldPropKey =
+  | 'value' | 'onChange' | 'onBlur' | 'disabled' | 'readOnly'
+  | 'status' | 'id' | 'options' | 'loading'
+
+type FieldStateKey =
+  | 'title' | 'description' | 'required' | 'validating' | 'touched'
+  | 'dirty' | 'edited' | 'visible' | 'disabled' | 'readOnly' | 'omit' | 'path'
+  | 'errors' | 'warnings'
+  | `componentProps.${string}`
+  | `decoratorProps.${string}`
+
+type BlurOn =
+  | 'onChange'
+  | 'onOpenChange'
+  | { prop: string; when?: (...args: any[]) => boolean }
+
+type PropsMapping<P = any, F = any> = Partial<Record<FieldPropKey | FieldStateKey, string | false>> & {
+  format?: (value: F, props: P) => unknown
+  parse?: (...onChangeArgs: any[]) => F
+  blurOn?: BlurOn
+  preview?: ComponentType<any> | readonly [ComponentType<any>, Record<string, unknown>?]
+}
+
+type PropsTransform = (props: Record<string, any>, field: FieldBinding<any>) => Record<string, any>
+```
+
+为 [`connect`](#connect) 声明字段状态到控件 props 的映射与双向转换，可传入多个映射对象或函数式变换（按顺序执行，函数接收映射后的 `props` 与当前 `field`）。
+
+| 选项 | 作用 |
+|---|---|
+| 键重命名 / 合并 / 关闭 | `{ value: 'checked' }` 改名；`{ readOnly: 'disabled' }` 合并布尔属性；`{ onBlur: false }` 不传该属性；`{ options: 'options', loading: 'loading', status: 'status' }` 按需开启默认关闭的键 |
+| 其他字段状态 | `{ title: 'placeholder', required: 'aria-required' }` 等将任意 `FieldStateKey` 映射到目标 prop（调用方显式传入同名 prop 时优先） |
+| `format` / `parse` | 双向值转换：字段里存可序列化值，`format(value, props)` 在 props 变换后转为控件接收的值，`parse(...onChangeArgs)` 把控件 `onChange` 参数转回存入字段的值（取代默认事件取值）。`readOnly` 预览不经过 `format` |
+| `blurOn` | 无 `onBlur` 控件的失焦回退：`'onChange'` 在每次变更后触发 `field.onBlur()`；`'onOpenChange'` 在首个参数为 `false`（弹层关闭）时触发；`{ prop, when? }` 监听自定义回调。启用 `blurOn` 后默认不再透传 `onBlur` |
+| `preview` | `readOnly: true` 时渲染的预览组件（可传 `Comp` 或 `[Comp, defaultProps]`），接收原始字段 `value` 与 `options` |
+
+```tsx
+import { connect, mapProps } from '@shikiform/react'
+
+const DateText = connect(
+  DateInput,
+  mapProps(
+    {
+      format: (value: string | undefined) => (value ? new Date(value) : null),
+      parse: (next: Date | null) => (next ? next.toISOString().slice(0, 10) : undefined),
+      blurOn: 'onOpenChange',
+      preview: ({ value }: { value?: string }) => <span>{value || '-'}</span>,
+    },
+    (props, field) => ({
+      ...props,
+      'aria-invalid': field.errors.length > 0 || undefined,
+    }),
+  ),
+)
 ```

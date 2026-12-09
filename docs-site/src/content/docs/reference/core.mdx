@@ -109,3 +109,75 @@ const effects = defineEffects<{ qty: number; total: number }>(({ reaction }) => 
 ## 树坐标
 
 提供 `moveNode`、`pathOf` 和 `posOf` 工具函数用于操作树形节点的坐标路径（`pos` 为下标数组，如 `[0, 2]`）。`moveNode` 只改数据、不迁移字段状态。在表单里移动数组或树节点请使用 `useArrayField().move` 或 `useTreeField().move`。
+
+## comboMatch
+
+```ts
+type ComboRow = Record<string, unknown>
+
+function comboMatch(
+  table: readonly ComboRow[],
+  selection: Record<string, unknown>,
+): boolean
+```
+
+判断组合表 `table` 中是否至少存在一行同时满足 `selection` 里的所有已选维度。`selection` 中值为 `null`、`undefined` 或空字符串 `''` 的维度会被自动忽略（视作未选择）。
+
+适用于商品 SKU、规格矩阵等需要校验当前组合是否合法的场景，常在 `reaction` 或 `watch` 中搭配 `comboOptions` 使用；`@shikiform/react` 也直接重导出了该函数。
+
+```ts
+import { comboMatch, type ComboRow } from '@shikiform/core'
+
+const skus: ComboRow[] = [
+  { color: 'black', storage: '256G', stock: 5 },
+  { color: 'white', storage: '512G', stock: 0 },
+]
+
+comboMatch(skus, { color: 'black', storage: '256G' }) // true
+comboMatch(skus, { color: 'black', storage: '512G' }) // false
+comboMatch(skus, { color: 'black', storage: '' })     // true（未选维度忽略）
+```
+
+## comboOptions
+
+```ts
+interface ComboOption<V = unknown> {
+  label: string
+  value: V
+  disabled?: boolean
+}
+
+function comboOptions<T extends ComboRow>(
+  table: readonly T[],
+  selection: Record<string, unknown>,
+  dim: string,
+  options?: { disabledWhen?: (rows: readonly T[]) => boolean },
+): ComboOption[]
+```
+
+在 `selection` 中**除 `dim` 以外**的其余已选维度条件不变的前提下，从 `table` 中提取维度 `dim` 的全部不重复候选值，返回可直接赋给 `$enum` 的 `ComboOption[]`。
+
+- `label` 默认为 `String(value)`，`value` 保留原值。
+- 传入 `options.disabledWhen(rows)` 时，会对产生该候选值的所有匹配行调用一次回调；返回 `true` 时该选项标记 `disabled: true`（例如所有匹配 SKU 的库存都为 `0` 时置灰）。
+- 同样由 `@shikiform/react` 重导出；完整联动示例见 [示例 · 联动](/examples/linkage)。
+
+```ts
+import { comboOptions } from '@shikiform/core'
+
+const skus = [
+  { color: 'black', storage: '256G', stock: 5 },
+  { color: 'black', storage: '512G', stock: 0 },
+  { color: 'white', storage: '256G', stock: 3 },
+]
+
+const storageOptions = comboOptions(
+  skus,
+  { color: 'black', storage: '' },
+  'storage',
+  { disabledWhen: (rows) => rows.every((row) => row.stock <= 0) },
+)
+// [
+//   { label: '256G', value: '256G', disabled: false },
+//   { label: '512G', value: '512G', disabled: true },
+// ]
+```

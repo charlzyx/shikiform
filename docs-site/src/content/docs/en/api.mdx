@@ -4,14 +4,17 @@ description: "Package entry points, form options, submission methods, React comp
 ---
 | Reference | Contents |
 |---|---|
-| [Core](/en/reference/core) | Engine, effects, enum sources, errors and messages |
-| [React hooks](/en/reference/react-hooks) | Field bindings, selectors, scoped arrays and trees, buttons |
-| [Query hooks](/en/reference/query-hooks) | Query arguments, paging, sorting and request lifecycle |
-| [Pro hooks](/en/reference/pro-hooks) | Array tables, column settings, draft forms, suggestions and cascaders |
+| [Core](/en/reference/core) | `createForm`, `defineEffects`, `EnumSource`, `comboMatch`, `comboOptions`, `snapshot`, `toRaw`, tree coordinates, errors, and messages |
+| [React hooks](/en/reference/react-hooks) | `useForm`, `useFormContext`, `typed`, `useField`, `useFieldDecorator`, `useWatch`, `useArrayField`, `useTreeField`, `useIndex`, `useRecord`, [`connect`](/en/reference/react-hooks#connect), [`mapProps`](/en/reference/react-hooks#mapprops), headless `<Submit>` / `<Reset>` |
+| [Query hooks](/en/reference/query-hooks) | `useQueryTable` (query arguments, paging, sorting, and request lifecycle) |
+| [Pro hooks](/en/reference/pro-hooks) | `useArrayTable`, `useColumnSettings`, `useShadowForm`, `useSuggestion`, `useLazyCascader`, `enumItems`, `ENUM_COLORS` |
 
 ## Package entry points
 
-`@shikiform/core` is independent of React (engine, effects, enum sources, tree coordinates, `snapshot`, `toRaw`). `@shikiform/react` is the zero-UI-dependency React entry point: it re-exports the common engine APIs and supplies field components, adapters (`connect` / `mapProps`), React hooks, query hooks, and headless pro hooks.
+| Entry | Primary exports |
+|---|---|
+| `@shikiform/react` | Full zero-UI-dependency React entry: `useForm`, `useFormContext`, `typed`, `createForm`, `defineEffects`; `Form`, `Field`, `FieldKit`, `ObjectField`, `ArrayField`, `TreeField`, `UI`, `Watch`; `connect`, `mapProps`; headless `Submit`, `Reset`; all React, query, and Pro hooks above (`useField`, `useFieldDecorator`, `useWatch`, `useArrayField`, `useTreeField`, `useIndex`, `useRecord`, `useQueryTable`, `useArrayTable`, `useColumnSettings`, `useShadowForm`, `useSuggestion`, `useLazyCascader`, `enumItems`, `ENUM_COLORS`); plus all `@shikiform/core` runtime exports (`snapshot`, `toRaw`, `pathOf`, `posOf`, `moveNode`, `comboMatch`, `comboOptions`, `EnumSource`, error classes, `isFieldErrors`, `zhCN`, `enUS`, `setDefaultMessages`, `getDefaultMessages`) and types (`Draft`, `FieldBinding`, `FieldProps`, `FormOptions`, `Pos`, `MoveResult`, `TreeMoveResult`, `DragProps`, `ComboOption`, `ComboRow`, `SortChangeLike`, `FieldEnum`, …) |
+| `@shikiform/core` | React-free engine: `createForm`, `defineEffects`, `EnumSource`, `enumItems`, `ENUM_COLORS`, `comboMatch`, `comboOptions`, `snapshot`, `toRaw`, `moveNode`, `pathOf`, `posOf`, error classes, `isFieldErrors`, and messages (`zhCN`, `enUS`, `setDefaultMessages`, `getDefaultMessages`), plus engine-only types (`ArrayPath`, `EnumInput`, `EnumValueOf`, …). Shared runtime exports are identical references in both packages |
 
 ## Create a form
 
@@ -143,6 +146,7 @@ await form.submit((values) => {
 |---|---|
 | `<Form form onSubmit onInvalid onSubmitError …>` | Provides engine context and renders a native `<form>`. Calls `form.submit(onSubmit)`, routes validation errors to `onInvalid(errors)`, and sends `onSubmit` / `SubmitUnstableError` errors to `onSubmitError` (defaults to `console.error`). Focuses the first invalid field in document order on submit or `validate()` failure. Control `id` is `<prefix>-<sanitized-path>` (using `<Form id>`, or React 18+ `useId()` when omitted; pass an explicit `<Form id="...">` in React 16.8/17 SSR apps to avoid hydration mismatches). |
 | `<Field name …>` | Owns a path and renders its decorator and control. See the [field guide](/en/guide/field). |
+| `<FieldKit components decorator>` | Registers named controls and a default decorator for `<Field component="Input" />` (also accepted via `<Form kit={{ … }}>`). |
 | `<ObjectField name visible? disabled? readOnly? omit?>` | Object scope. `visible`, `disabled`, and `readOnly` inherit unless overridden (`false` exits). `omit` removes the whole subtree from submit (`omit: false` on a child cannot opt back in). |
 | `<ArrayField name rowKey? component? virtualScroll?>{({ index, key }) => …}` | Per-row scope; parent subscribes only to array structure. `component` wraps rows; `virtualScroll={{ height }}` mounts visible plain rows only. |
 | `<TreeField name childrenKey? rowKey?>{(node) => …}` | Registers the tree root and renders nodes recursively (`node` has `{ path, pos, index, key, depth, children }`). Use `useTreeField()` inside nodes or `useTreeField(name)` outside. |
@@ -176,7 +180,7 @@ Row callbacks receive `(row, ctx)` where `ctx` includes `d`, `key`, `index`, `de
 
 ## Engine utilities
 
-Tree positions are arrays of indices. Use `pathOf` and `posOf` to translate between a data path and position. SKU helpers match value combinations and available options.
+Pure functions with no React dependency, exported by `@shikiform/core` and re-exported by `@shikiform/react` (along with `snapshot` and `toRaw`). See [`comboMatch`](/en/reference/core#combomatch) and [`comboOptions`](/en/reference/core#combooptions) in the Core reference.
 
 ```ts
 // Tree positions are index paths. [0, 2] is the third child of the first node.
@@ -207,4 +211,10 @@ getDefaultMessages(): FormMessages       // Current application defaults after s
 
 ## Type index
 
-`@shikiform/core` exports form, field, enum, rule, draft and path types. `@shikiform/react` re-exports the common core types and adds typed components, bindings, scopes, adapters, array and tree handles, form props, and option/result/handle types for query and pro hooks. See the [TypeScript guide](/en/advanced/typescript).
+Type-only exports grouped by package entry. See the [TypeScript guide](/en/advanced/typescript) for usage details.
+
+| Entry | Types |
+|---|---|
+| Shared by `@shikiform/react` & `@shikiform/core` | Values & paths: `Draft`, `RowDraft`, `UiDraft`, `DeepPartial`, `FieldPath`, `NormalizePath`, `ValuePath`, `TemplatePath`, `ArrayItemOf`, `PathValue`, `ValidatePick`, `SubmitValues`; fields: `FieldSpec`, `FieldUiSpec`, `FieldError`, `UiName`, `UiNames`; enums & combos: `EnumOption`, `EnumBinding`, `FieldEnum`, `EnumDisplayItem`, `EnumItemsOptions`, `ComboOption`, `ComboRow`; form & effects: `FormOptions`, `FormInstance`, `SubmitResolved`, `EffectDef`, `RowContext`; validation: `Rule`, `RulesInput`, `ValidateCtx`, `ValidateTrigger`; trees: `Pos`, `MoveResult`, `TreeMoveResult`; messages: `FormMessages`, `FormMessageKey`, `MessageTemplate`, `MessageArgs`, `MessageBase`, `MessageParams`, `NoParams`, `TreeMoveParams` |
+| `@shikiform/react` only | Form & components: `UseFormOptions`, `FormProps`, `FormDomProps`, `FormSubmitHandlers`, `FieldProps`, `FieldSlot`, `RegisteredSlot`, `RegisteredComponentSlot`, `RegisteredDecoratorSlot`, `UseFieldOptions`, `FieldBinding`, `FieldDecorator`, `FieldDecoratorOptions`, `UIProps`, `UiBinding`, `WatchProps`, `SubmitProps`, `ResetProps`, `TypedForm`, `ScopeFields`, `FieldComponents`, `FieldDecorators`, `FieldKitSpec`, `FieldKitDecorator`; adapters: `ConnectEnhancer`, `ConnectedComponent`, `ConnectFieldProps`, `ComponentStatics`, `PropsMapping`, `PropsTransform`, `BlurOn`, `BlurFlag`, `FieldPropKey`, `FieldStateKey`; scopes, arrays & trees: `ScopeValue`, `ArrayScopeValue`, `TreeScopeValue`, `RowScopeProps`, `ArrayKey`, `ArrayErrors`, `ArrayHandle`, `ArrayContainerSlot`, `DragProps`, `TreeOptions`, `TreeHandle`, `TreeNodeHandle`, `TreeNodeRender`; tables & columns: `ArrayTableApi`, `UseArrayTableOptions`, `ArrayTablePagination`, `ArrayTableRow`, `ColumnSetting`, `ColumnSettingInput`, `ColumnSettingsApi`, `ColumnDragEvent`, `ColumnDragProps`, `TableDensity`; queries: `QueryTableApi`, `UseQueryTableOptions`, `QueryRequestArgs`, `QueryRequestResult`, `QuerySort`, `QueryFilters`, `SortChangeLike`, `QueryHookArgs`, `QueryHookResult`; shadow forms: `ShadowFormApi`, `UseShadowFormOptions`, `ShadowInit`, `ShadowConfirmResult`; remote inputs: `SuggestionApi`, `UseSuggestionOptions`, `SuggestFetcher`, `LazyCascaderApi`, `UseLazyCascaderOptions`, `CascaderLoader`, `CascaderOption` |
+| `@shikiform/core` only | `ArrayPath`, `EnumInput`, `EnumValueOf`, `TypedEnumOption`, `EnumConfig`, `EnumLoadContext`, `EnumPolicy`, `StandardSchemaV1` |

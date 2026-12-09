@@ -545,3 +545,93 @@ Resets the form and calls `afterReset` with restored values. Calling `preventDef
 ```tsx
 <Reset afterReset={(values) => search(values)} asChild><button>Reset</button></Reset>
 ```
+
+## connect
+
+```ts
+function connect<C extends ComponentType<any>>(
+  target: C,
+  ...enhancers: ConnectEnhancer[]
+): ConnectedComponent<ComponentProps<C>> & ComponentStatics<C>
+```
+
+Adapt any controlled input component (native HTML, Ant Design, TDesign, MUI, Mantine, shadcn/ui, or a custom control) into a ShikiForm field control with zero UI-library dependencies.
+
+- **Binding resolution**: reads its field from, in order, an explicit `field` prop (`FieldBinding`), a `name` prop (via `useField(name)`), or the enclosing `<Field>` context (same as bare `useField()`). Rendered outside a `<Field>` with neither `name` nor `field`, it renders the plain target control with only caller props and logs a one-time development warning.
+- **Default mapping**: automatically wires `value`, `onChange` (extracting `e.target.value` / `e.target.checked` for DOM events or passing the first argument through), `onBlur`, `disabled` (`readOnly` takes precedence over `disabled`), `readOnly`, and `id`. `options`, `loading`, and `status` are opt-in via [`mapProps`](#mapprops).
+- **Props layering & stable handlers**: `field.componentProps` (`fields` ← JSX ← `$componentProps`) merges underneath explicit caller props. Generated handlers (`onChange`, `onBlur`, and `blurOn` target) keep a stable identity while mounted.
+- **Compile-time `onBlur` check**: if the target control's props omit `onBlur`, TypeScript requires `mapProps({ blurOn: ... })` or `mapProps({ onBlur: false })` so blur validation does not silently stop working.
+- **Ref & statics**: forwards `ref` to the target and hoists static members (`Select.Option`, `Input.Search`, etc.) onto the connected component.
+
+```tsx
+import { connect, mapProps } from '@shikiform/react'
+
+const MyInput = connect(NativeInput)
+const MySwitch = connect(NativeSwitch, mapProps({ value: 'checked', readOnly: 'disabled', onBlur: false }))
+const MySelect = connect(PopupSelect, mapProps({ options: 'options', loading: 'loading', blurOn: 'onOpenChange' }))
+```
+
+See [Connecting a UI library](/en/guide/headless#adapt-a-control) for full library recipes.
+
+## mapProps
+
+```ts
+function mapProps(
+  ...args: Array<PropsMapping | PropsTransform>
+): ConnectEnhancer
+
+type FieldPropKey =
+  | 'value' | 'onChange' | 'onBlur' | 'disabled' | 'readOnly'
+  | 'status' | 'id' | 'options' | 'loading'
+
+type FieldStateKey =
+  | 'title' | 'description' | 'required' | 'validating' | 'touched'
+  | 'dirty' | 'edited' | 'visible' | 'disabled' | 'readOnly' | 'omit' | 'path'
+  | 'errors' | 'warnings'
+  | `componentProps.${string}`
+  | `decoratorProps.${string}`
+
+type BlurOn =
+  | 'onChange'
+  | 'onOpenChange'
+  | { prop: string; when?: (...args: any[]) => boolean }
+
+type PropsMapping<P = any, F = any> = Partial<Record<FieldPropKey | FieldStateKey, string | false>> & {
+  format?: (value: F, props: P) => unknown
+  parse?: (...onChangeArgs: any[]) => F
+  blurOn?: BlurOn
+  preview?: ComponentType<any> | readonly [ComponentType<any>, Record<string, unknown>?]
+}
+
+type PropsTransform = (props: Record<string, any>, field: FieldBinding<any>) => Record<string, any>
+```
+
+Describe how [`connect`](#connect) maps field state and transforms values for a control. Accepts one or more mapping objects and/or functional transforms executed in order (`(props, field) => nextProps`).
+
+| Option | Behavior |
+|---|---|
+| Rename / merge / drop keys | `{ value: 'checked' }` renames; `{ readOnly: 'disabled' }` OR-merges booleans; `{ onBlur: false }` drops a prop; `{ options: 'options', loading: 'loading', status: 'status' }` opts into keys disabled by default |
+| Additional field state | Map any `FieldStateKey` onto a prop (`{ title: 'placeholder', required: 'aria-required' }`); explicit caller props win |
+| `format` / `parse` | Two-way codec: store serializable data in the field, transform it with `format(value, props)` (runs after prop transforms) for the control, and convert `onChange` arguments back via `parse(...args)`. The `readOnly` preview receives the raw field value without `format` |
+| `blurOn` | Blur fallback for controls without `onBlur`: `'onChange'` calls `field.onBlur()` after every change; `'onOpenChange'` triggers when the first argument is `false`; `{ prop, when? }` hooks any callback. Replaces the default `onBlur` prop |
+| `preview` | Component (or `[Component, defaultProps]`) rendered when `readOnly` is `true`, receiving the raw field `value` and `options` |
+
+```tsx
+import { connect, mapProps } from '@shikiform/react'
+
+const DateText = connect(
+  DateInput,
+  mapProps(
+    {
+      format: (value: string | undefined) => (value ? new Date(value) : null),
+      parse: (next: Date | null) => (next ? next.toISOString().slice(0, 10) : undefined),
+      blurOn: 'onOpenChange',
+      preview: ({ value }: { value?: string }) => <span>{value || '-'}</span>,
+    },
+    (props, field) => ({
+      ...props,
+      'aria-invalid': field.errors.length > 0 || undefined,
+    }),
+  ),
+)
+```
