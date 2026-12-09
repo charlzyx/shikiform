@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createForm } from '@shikiform/core'
+import { createEngine } from '@shikiform/core/internal'
 
 describe('core performance & memory regressions', () => {
   describe('#15 submitValueAt linear scaling & edge cases', () => {
@@ -116,6 +117,93 @@ describe('core performance & memory regressions', () => {
         }
       })
       expect(form.query('a').$componentProps).toMatchObject({ x: 199, y: 398 })
+    })
+  })
+
+  describe('#16-6 Declarations.applyTemplates incremental scaling & semantics', () => {
+    it('grows an array sequentially with item templates in linear time without re-running rules on existing rows', () => {
+      const count = 400
+      const engine = createEngine<any>({
+        initialValues: { rows: [] },
+        fields: {
+          'rows.*.name': { required: true },
+          'rows.*.price': { rules: { min: 0 } },
+        },
+      })
+      const setRulesSpy = vi.spyOn((engine as any).validator, 'setRules')
+      let templateMs = 0
+      const decl = (engine as any).declarations
+      const origApply = decl.applyItemTemplates.bind(decl)
+      decl.applyItemTemplates = () => {
+        const t0 = performance.now()
+        origApply()
+        templateMs += performance.now() - t0
+      }
+
+      for (let i = 0; i < count; i++) {
+        engine.pushArray('rows', { id: `r${i}`, name: `n${i}`, price: i })
+      }
+
+      expect(engine.query('rows.0.name').$required).toBe(true)
+      expect(engine.query(`rows.${count - 1}.name`).$required).toBe(true)
+      expect(engine.query(`rows.${count - 1}.price`).$rules).toEqual([{ min: 0 }])
+      // Before fix: setRules ran N*(N+1)/2 = 80,200 times (~130ms). Incremental runs exactly N = 400 times (~3ms).
+      expect(setRulesSpy).toHaveBeenCalledTimes(count)
+      expect(templateMs).toBeLessThan(30)
+    })
+
+    it('keeps template rules/flags correct across insert, replace, move, remove, shrink, and re-registration', async () => {
+      const engine = createEngine<any>({
+        initialValues: {
+          rows: [
+            { id: 'r0', name: '', price: -1 },
+            { id: 'r1', name: 'ok', price: 5 },
+          ],
+          groups: [
+            { items: [{ label: '' }] },
+          ],
+        },
+        fields: {
+          'rows.*.name': { required: true },
+          'rows.*.price': { rules: { min: 0 } },
+          'rows.0.name': { visible: false },
+          'groups.*.items.*.label': { required: true },
+        },
+      })
+
+      // Insert at index 0 shifts r0 -> 1, r1 -> 2; new index 0 must get template rules + exact declaration on path rows.0.name.
+      engine.insertArray('rows', 0, { id: 'rNew', name: '', price: -2 })
+      expect(engine.query('rows.0.name').$required).toBe(true)
+      expect(engine.query('rows.0.name').$visible).toBe(false)
+      expect(engine.query('rows.1.name').$visible).toBe(true)
+      expect(engine.query('rows.1.name').$required).toBe(true)
+      expect(engine.query('rows.0.price').$rules).toEqual([{ min: 0 }])
+
+      // Replace index 1 drops old model and must re-apply templates.
+      engine.replaceArray('rows', 1, { id: 'rRep', name: '', price: -3 })
+      expect(engine.query('rows.1.name').$required).toBe(true)
+      expect(engine.query('rows.1.price').$rules).toEqual([{ min: 0 }])
+
+      // Move index 0 -> 2 keeps template rules on all rows and exact declaration on rows.0.name.
+      engine.moveArray('rows', 0, 2)
+      expect(engine.query('rows.0.name').$visible).toBe(false)
+      expect(engine.query('rows.2.name').$visible).toBe(true)
+      expect(engine.query('rows.2.name').$required).toBe(true)
+
+      // Shrink via setValue drops stale template fields.
+      engine.setValue('rows', [{ id: 'only', name: 'valid', price: 1 }])
+      await expect(engine.validate('rows')).resolves.toEqual([{ id: 'only', name: 'valid', price: 1 }])
+
+      // Nested multi-wildcard template stays active and drops when shrunk.
+      expect(engine.query('groups.0.items.0.label').$required).toBe(true)
+      engine.pushArray('groups.0.items', { label: '' })
+      expect(engine.query('groups.0.items.1.label').$required).toBe(true)
+      engine.setValue('groups', [])
+      await expect(engine.validate('groups')).resolves.toEqual([])
+
+      // Re-registering template updates existing rows.
+      engine.registerField('rows.*.price', { rules: { min: 10 } })
+      expect(engine.query('rows.0.price').$rules).toEqual([{ min: 10 }])
     })
   })
 })
