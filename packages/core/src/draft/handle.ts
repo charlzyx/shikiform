@@ -180,7 +180,8 @@ export function createHandle(host: DraftHost, path: string, scope = host.draftSc
  * `$componentProps` …); the node has no value or children.
  */
 export function createUiHandle(host: DraftHost, path: string, name: string, scope = host.draftScope?.(), trackRead?: TrackRead): any {
-  if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production' && (typeof name !== 'string' || !name)) {
+  const invalidName = typeof name !== 'string' || !name
+  if (invalidName && (typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') {
     throw new ShikiUsageError(`${showDraftPath(path)}.$ui(name) takes the UI's name: <Field ui="echo"> / <UI name="tip">.`)
   }
   return new Proxy(Object.create(null), {
@@ -188,13 +189,13 @@ export function createUiHandle(host: DraftHost, path: string, name: string, scop
       if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production' && (prop === Symbol.iterator || prop === Symbol.toPrimitive)) {
         throw misuseSymbol(path, prop)
       }
-      if (typeof prop === 'symbol' || prop === 'then') return undefined
+      if (typeof prop === 'symbol' || prop === 'then' || invalidName) return undefined
       const active = isDraftActive(scope)
       const value = trackRead ? trackRead(() => host.readUi!(path, name, prop)) : host.readUi!(path, name, prop)
       return active ? value : copyData(value)
     },
     set(_target, prop, value) {
-      if (isDraftActive(scope)) host.writeUi!(path, name, String(prop), value)
+      if (!invalidName && isDraftActive(scope)) host.writeUi!(path, name, String(prop), value)
       return true
     },
     has() {

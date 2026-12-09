@@ -272,3 +272,79 @@ describe('#22-5 guardReactionAction safely ignores synchronous form.reset / form
     expect(onValid).not.toHaveBeenCalled()
   })
 })
+
+describe('#17 $ui(name) invalid keys and empty/non-string names safely ignored in production', () => {
+  it('ignores invalid keys ($value, $component, xtitle, xcomponentProps) and empty/non-string names in prod', () => {
+    vi.stubEnv('NODE_ENV', 'production')
+    const EvilComp = () => null
+    const engine = createEngine({
+      initialValues: { amount: 10 },
+      fields: { amount: { title: 'Original' } },
+    })
+    let uiRenders = 0
+    let ghostRenders = 0
+    engine.subscribePath('amount#echo', () => { uiRenders += 1 }, 'ui')
+    engine.subscribePath('amount#', () => { ghostRenders += 1 }, 'ui')
+
+    let readBack: Record<string, unknown> = {}
+    engine.batch((d) => {
+      const echo = d.amount.$ui('echo') as any
+      echo.$value = 'corrupted'
+      echo.$component = EvilComp
+      echo.$decorator = EvilComp
+      echo.xtitle = 'HIJACKED'
+      echo.xcomponentProps = { disabled: true }
+      readBack = {
+        value: echo.$value,
+        component: echo.$component,
+        decorator: echo.$decorator,
+        xtitle: echo.xtitle,
+        xcomponentProps: echo.xcomponentProps,
+      }
+      const empty = d.amount.$ui('') as any
+      empty.$visible = false
+      empty.$title = 'ghost'
+      readBack.emptyVisible = empty.$visible
+      const bad = (d.amount.$ui as any)(null)
+      bad.$visible = false
+      readBack.badVisible = bad.$visible
+    })
+
+    expect(uiRenders).toBe(0)
+    expect(ghostRenders).toBe(0)
+    expect(readBack).toEqual({
+      value: undefined,
+      component: undefined,
+      decorator: undefined,
+      xtitle: undefined,
+      xcomponentProps: undefined,
+      emptyVisible: undefined,
+      badVisible: undefined,
+    })
+
+    const view = engine.uiBinding('amount', 'echo', undefined, 'field')
+    expect(view.component).toBeUndefined()
+    expect(view.decorator).toBeUndefined()
+    expect(view.title).toBe('Original')
+    expect(view.componentProps).toEqual({})
+
+    // Valid UI node keys still work normally in production.
+    engine.batch((d) => {
+      d.amount.$ui('echo').$title = 'Updated'
+      d.amount.$ui('echo').$componentProps.placeholder = 'ok'
+    })
+    expect(uiRenders).toBeGreaterThan(0)
+    const updated = engine.uiBinding('amount', 'echo', undefined, 'field')
+    expect(updated.title).toBe('Updated')
+    expect(updated.componentProps).toEqual({ placeholder: 'ok' })
+  })
+
+  it('throws ShikiUsageError on invalid $ui keys and empty names in development', () => {
+    vi.stubEnv('NODE_ENV', 'development')
+    const form = createForm({ initialValues: { amount: 10 } })
+    expect(() => form.batch((d) => { (d.amount.$ui('echo') as any).$value = 'x' })).toThrow(ShikiUsageError)
+    expect(() => form.batch((d) => { (d.amount.$ui('echo') as any).$component = () => null })).toThrow(ShikiUsageError)
+    expect(() => form.batch((d) => { (d.amount.$ui('echo') as any).xtitle = 'x' })).toThrow(ShikiUsageError)
+    expect(() => form.batch((d) => { d.amount.$ui('') })).toThrow(ShikiUsageError)
+  })
+})

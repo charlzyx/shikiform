@@ -114,7 +114,9 @@ export class UiNodes {
 
   /** Draft read of `d.<path>.$ui(name).<key>`. Every read is a dependency, like a field's `$` reads. */
   read(path: string, name: string, key: string): unknown {
+    if (!name || typeof name !== 'string') return undefined
     if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') assertUiState(path, name, key)
+    if (!UI_NODE_STATE.has(key)) return undefined
     const id = uiId(path, name)
     const { scheduler } = this
     const source = scheduler.writes.project(path)
@@ -145,7 +147,9 @@ export class UiNodes {
 
   /** Draft write of `d.<path>.$ui(name).<key> = value`: buffered in a reaction / batch like any `$` write. */
   write(path: string, name: string, key: string, value: unknown): void {
+    if (!name || typeof name !== 'string') return
     if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') assertUiState(path, name, key)
+    if (!UI_NODE_STATE.has(key)) return
     const prepared = prepareUiWrite(value)
     if (prepared !== undefined) value = prepared
     else {
