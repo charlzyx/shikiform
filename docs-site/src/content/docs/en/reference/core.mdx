@@ -85,6 +85,8 @@ const effects = defineEffects<{ qty: number; total: number }>(({ reaction }) => 
 
 Copies of plain objects, arrays, maps and sets can preserve cycles. Convert cyclic references to IDs before submitting to a JSON API.
 
+- **Cyclic references and extreme nesting**: `patchValues`, UI props (`$componentProps` / `$decoratorProps` deep merge and comparison), `reaction.each` / `watch.each`, and `reset()` during validation perform cycle detection: cycles throw `ShikiUsageError` in development and stop recursing safely in production without overflowing the stack, while acyclic shared references (DAGs) work normally. `deepEqual` (stack overflow around depth ≥ 4,000) and `copyData` (around depth ≥ 8,000) traverse recursively; typical nesting depths (e.g. up to 1,000 levels) are handled safely, and form payloads should keep a reasonable nesting depth.
+
 - **Initial values and baselines**: `initialValues`, `reset(values)`, and `validate()` share the same form-value copy semantics — plain objects (preserving own keys such as `__proto__` without mutating prototypes), arrays, `Date`, `Map`, and `Set` are deep-copied, while `File`, `Blob`, custom class instances, functions, symbols, and React elements keep their references. Use `snapshot(value)` when you need a `structuredClone`-compatible copy for `postMessage` or IndexedDB.
 - **Deep equality and `dirty`**: Change detection and `dirty` compare `Map` and `Set` by contents, compare `Date` timestamps with `Object.is`, and compare `File`, `Blob`, and other non-plain class instances by reference.
 - **Sparse array holes**: Array comparison distinguishes a sparse hole from an explicit `undefined` slot; writing `undefined` into a hole counts as a change and updates `dirty`.
@@ -98,7 +100,10 @@ Use a static option list or bind a reusable source with `source.with(params)` (a
 
 ## Errors
 
-`ShikiUsageError` reports invalid draft operations. `ShikiConflictError` and `ShikiCycleError` identify conflicting or cyclic reactions. `isFieldErrors` recognizes validation failures (`FieldError[]`). `SubmitSupersededError` (`code: 'superseded'`) and `SubmitUnstableError` (`code: 'unstable'`) report superseded and non-converging submits.
+`ShikiUsageError` reports invalid usage and draft operations. `ShikiConflictError` and `ShikiCycleError` identify conflicting or cyclic reactions. `isFieldErrors` recognizes validation failures (`FieldError[]`). `SubmitSupersededError` (`code: 'superseded'`) and `SubmitUnstableError` (`code: 'unstable'`) report superseded and non-converging submits.
+
+- Most draft misuse checks and reaction write conflicts run in development only; in production, invalid writes are safely ignored — including synchronous `form.reset()` / `form.submit()` inside a `reaction` (`form.submit()` resolves `undefined` without validating, calling `onValid`, or incrementing `submitCount`) and invalid `$ui(name)` keys or empty/non-string UI names (returning `undefined` / no-op).
+- `ShikiCycleError`, `SubmitSupersededError`, `SubmitUnstableError`, and missing-scope errors from React scope hooks (`useField()`, `useFieldDecorator()`, `useIndex()`, `useRecord()`, `useArrayField()`, `useTreeField()`, `useShadowForm()`) throw their respective error classes in production as well (with concise production messages).
 
 ## Messages
 

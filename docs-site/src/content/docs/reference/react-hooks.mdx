@@ -546,7 +546,7 @@ useTreeField<TNode = unknown>(): TreeNodeHandle<TNode>   // 必须在 <TreeField
 useTreeField(name: string, options?: { childrenKey?: string; rowKey?: string }): TreeHandle<unknown>
 ```
 
-一个 Hook。句柄的 `path` 永远是它指向的东西，`treePath` 永远是树根。`useTreeField(name)` 按当前 scope 解析那棵树，`path` 和 `treePath` 都是树根，并把路径登记进最近的字段组。`useTreeField()` 不传名字时必须在 `<TreeField>` 的节点里：`path` 是当前节点，`treePath` 是树根，并带上 `pos`、`index`、`record`，以及这棵树的 `value`、`push`、`insert`、`remove`、`replace`、`move`、`dragProps`（`dragProps()` 不传坐标就指向当前节点）。`push` / `insert` / `remove` / `replace` / `move` 与 `dragProps` 对同一 `form` + 树路径保持引用稳定（见 [引用稳定性](#引用稳定性)）。两种句柄的 `errors` / `warnings` 都只算 `path` 这一层，不含子孙字段。不在节点里时抛错：开发构建是 `ShikiUsageError`，消息为 `useTreeField() must render inside a tree node (<TreeField>).`。
+一个 Hook。句柄的 `path` 永远是它指向的东西，`treePath` 永远是树根。`useTreeField(name)` 按当前 scope 解析那棵树，`path` 和 `treePath` 都是树根，并把路径登记进最近的字段组。`useTreeField()` 不传名字时必须在 `<TreeField>` 的节点里：`path` 是当前节点，`treePath` 是树根，并带上 `pos`、`index`、`record`，以及这棵树的 `value`、`push`、`insert`、`remove`、`replace`、`move`、`dragProps`（`dragProps()` 不传坐标就指向当前节点）。`push` / `insert` / `remove` / `replace` / `move` 与 `dragProps` 对同一 `form` + 树路径保持引用稳定（见 [引用稳定性](#引用稳定性)）。两种句柄的 `errors` / `warnings` 都只算 `path` 这一层，不含子孙字段。不在节点里时（开发和生产构建均）抛 `ShikiUsageError`，开发期消息为 `useTreeField() must render inside a tree node (<TreeField>).`。
 
 `<TreeField>` 在结构变化时重画。位置和子树都没变的兄弟，以及其他子树，沿用上一次的元素，不重新渲染。变了的是被移动的节点、坐标变了的节点，以及子树形状变了的祖先。`children` 渲染函数换了身份（父组件重渲染时写的内联函数）会把每个节点重画一遍。
 

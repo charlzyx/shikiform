@@ -209,6 +209,8 @@ setDefaultMessages(messages: Partial<FormMessages>): void   // Partial applicati
 getDefaultMessages(): FormMessages       // Current application defaults after setDefaultMessages.
 ```
 
+`ShikiCycleError`, `SubmitSupersededError`, `SubmitUnstableError`, and missing-scope errors from React scope hooks (`useField()`, `useFieldDecorator()`, `useIndex()`, `useRecord()`, `useArrayField()`, `useTreeField()`, `useShadowForm()`) throw in production as well (with concise production messages). Other draft misuse checks and `ShikiConflictError` run in development only; in production, invalid writes are safely ignored (including synchronous `form.reset()` / `form.submit()` inside a `reaction` and invalid `$ui(name)` keys or empty names).
+
 ## Type index
 
 Type-only exports grouped by package entry. See the [TypeScript guide](/en/advanced/typescript) for usage details.

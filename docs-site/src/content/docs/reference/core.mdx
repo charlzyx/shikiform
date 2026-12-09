@@ -88,6 +88,8 @@ const effects = defineEffects<{ qty: number; total: number }>(({ reaction }) => 
 
 普通对象、数组、Map 和 Set 的副本可以保留循环引用。提交到 JSON 接口时，请先把循环引用转换为 ID 等可序列化的值。
 
+- **循环引用与超深嵌套**：`patchValues`、UI props（`$componentProps` / `$decoratorProps` 深合并与比较）、`reaction.each` / `watch.each` 以及校验期 `reset()` 均内置环检测：遇到循环引用时开发环境抛 `ShikiUsageError`，生产环境安全停止递归而不栈溢出；非环 DAG 共享引用正常支持。`deepEqual`（嵌套深度约 ≥ 4000 栈溢出）与 `copyData`（约 ≥ 8000 栈溢出）使用递归遍历，日常嵌套深度（如 1000 层以内）可安全处理，表单数据应保持合理嵌套深度。
+
 - **初值与基线复制**：`initialValues` 入库、`reset(values)` 与 `validate()` 返回副本采用同一套表单复制语义——深拷贝普通对象（保留包括 `__proto__` 在内的自有数据属性，不改变对象原型）、数组、`Date`、`Map` 与 `Set`；`File`、`Blob`、自定义类实例、函数、`Symbol` 与 React 元素保持原引用。需要可被 `structuredClone` / `postMessage` / IndexedDB 序列化的副本时，调用 `snapshot(value)`。
 - **深比较与 `dirty`**：变化检测与 `dirty` 比较按内容递归对比 `Map`（键值逐项）与 `Set`（成员），用 `Object.is` 比较 `Date` 时间戳（两个无效日期视为相等）；`File`、`Blob` 及其他非普通对象按引用比较，替换为新实例时会被识别为变化。
 - **稀疏数组空洞**：数组比较区分“空洞（hole）”与显式 `undefined` 槽位；向稀疏空洞显式写入 `undefined` 视为一次值变化，会触发订阅并影响 `dirty`。
@@ -103,7 +105,10 @@ const effects = defineEffects<{ qty: number; total: number }>(({ reaction }) => 
 
 ## 错误类
 
-引擎导出 `ShikiUsageError`、`ShikiConflictError`、`ShikiCycleError`、`SubmitSupersededError`、`SubmitUnstableError` 与类型守卫 `isFieldErrors`（用于识别校验失败 reject 的 `FieldError[]`），错误类均可使用 `instanceof` 判断。用法误用和反应式写冲突仅在开发环境校验，循环依赖与提交状态错误在生产环境也会抛出。
+引擎导出 `ShikiUsageError`、`ShikiConflictError`、`ShikiCycleError`、`SubmitSupersededError`、`SubmitUnstableError` 与类型守卫 `isFieldErrors`（用于识别校验失败 reject 的 `FieldError[]`），错误类均可使用 `instanceof` 判断。
+
+- 多数 draft 误用检查与反应式写冲突仅在开发环境抛 `ShikiUsageError` / `ShikiConflictError`；生产环境对非法写采用安全忽略（例如在 `reaction` 内同步调用 `form.reset()` / `form.submit()` 会在生产环境忽略，`form.submit()` 直接 resolve `undefined` 且不跑校验、不调用 `onValid`、不增加 `submitCount`；`$ui(name)` 传入非法键或空/非字符串名称也会在生产环境返回 `undefined` / no-op）。
+- 循环依赖（`ShikiCycleError`）、提交状态错误（`SubmitSupersededError` / `SubmitUnstableError`）以及作用域 Hook 误用（`useField()`、`useFieldDecorator()`、`useIndex()`、`useRecord()`、`useArrayField()`、`useTreeField()`、`useShadowForm()` 缺少必需上下文时）在生产环境同样会抛出对应错误类（保留精简生产提示）。
 
 ## 文案
 

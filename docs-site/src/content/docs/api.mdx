@@ -125,7 +125,7 @@ interface TreeHandle<TNode> {
 }
 ```
 
-`useArrayField()` 必须渲染在 `<ArrayField>` 里（行，或 `component` 容器，工具栏也算）。不在里面时，开发构建抛 `ShikiUsageError`。嵌套时取最近的一层。当前行下标是 `useIndex()`（树节点里是兄弟下标），当前行或节点的值是 `useRecord()`。句柄的 `path` 永远是它指向的东西：`useTreeField(name)` 的 `path` 和 `treePath` 都是树根；`useTreeField()` 必须在 `<TreeField>` 的节点里，`path` 是当前节点，`treePath` 是树根，并带上 `pos`、`index`、`record` 和这棵树的 `value`、`push`、`insert`、`remove`、`replace`、`move`、`dragProps`（`dragProps()` 不传坐标指向当前节点）。两种句柄的 `errors` / `warnings` 都只算自己这一层。移动一个节点时，位置和子树都没变的兄弟、以及其他子树，不会重新渲染。
+`useArrayField()` 必须渲染在 `<ArrayField>` 里（行，或 `component` 容器，工具栏也算）。不在里面时（开发和生产环境均）抛 `ShikiUsageError`。嵌套时取最近的一层。当前行下标是 `useIndex()`（树节点里是兄弟下标），当前行或节点的值是 `useRecord()`。句柄的 `path` 永远是它指向的东西：`useTreeField(name)` 的 `path` 和 `treePath` 都是树根；`useTreeField()` 必须在 `<TreeField>` 的节点里，`path` 是当前节点，`treePath` 是树根，并带上 `pos`、`index`、`record` 和这棵树的 `value`、`push`、`insert`、`remove`、`replace`、`move`、`dragProps`（`dragProps()` 不传坐标指向当前节点）。两种句柄的 `errors` / `warnings` 都只算自己这一层。移动一个节点时，位置和子树都没变的兄弟、以及其他子树，不会重新渲染。
 
 联动里 `d.items.$value.push(row)` 和组件里的 `useArrayField().push(row)` 是同一套行操作（在同一批内，数组/树句柄与 draft 数组方法按调用顺序生效，已编辑的单元格值以及规则、枚举和 UI 状态随行或节点移动，删除的行不会复活）；也可以整表替换 `d.items.$value = [...]`。已注册的树用 `useTreeField()`，不要对 `$value` 调用 `push`。签名和例子在 [useArrayField](/reference/react-hooks#usearrayfield)、[useTreeField](/reference/react-hooks#usetreefield)。
 
@@ -238,7 +238,7 @@ setDefaultMessages(messages: Partial<FormMessages>): void   // 全应用默认�
 getDefaultMessages(): FormMessages       // 当前的全应用默认（setDefaultMessages 之后的结果）
 ```
 
-`ShikiCycleError`、`ShikiUsageError`、`ShikiConflictError`、`SubmitSupersededError`、`SubmitUnstableError` 和 `isFieldErrors` 都从 `@shikiform/react` 和 `@shikiform/core` 导出。错误类可以 `instanceof` 判断。`SubmitSupersededError`（`code: 'superseded'`）是被后一次提交取代。`SubmitUnstableError`（`code: 'unstable'`）是值连续 3 轮没稳定，不是被取代；`<Form>` / `<Submit>` 把它交给 `onSubmitError`。两者都不要和 `FieldError[]` 混在一起，用 `isFieldErrors` 区分校验失败。`ShikiCycleError` 在生产构建里也会抛（联动循环触发）；`ShikiUsageError` 和 `ShikiConflictError` 只在开发构建检查。开发构建里，冲突和循环的消息逐个列出涉及的 reaction：声明位置（`文件:行:列`）、它读了哪些状态、写了哪些状态。同一状态不能由两个 `reaction` 同时写入，合并到一个 `reaction`，或把动作移到 `watch`。文案的优先级是规则自己的 `message` > 表单 `messages` > `setDefaultMessages` > `zhCN`，见 [内置文案与国际化](/guide/validation#内置文案与国际化)。
+`ShikiCycleError`、`ShikiUsageError`、`ShikiConflictError`、`SubmitSupersededError`、`SubmitUnstableError` 和 `isFieldErrors` 都从 `@shikiform/react` 和 `@shikiform/core` 导出。错误类可以 `instanceof` 判断。`SubmitSupersededError`（`code: 'superseded'`）是被后一次提交取代。`SubmitUnstableError`（`code: 'unstable'`）是值连续 3 轮没稳定，不是被取代；`<Form>` / `<Submit>` 把它交给 `onSubmitError`。两者都不要和 `FieldError[]` 混在一起，用 `isFieldErrors` 区分校验失败。`ShikiCycleError` 与 React 作用域 Hook（`useField()`、`useFieldDecorator()`、`useIndex()`、`useRecord()`、`useArrayField()`、`useTreeField()`、`useShadowForm()`）缺少上下文时的 `ShikiUsageError` 在生产构建里也会抛出（保留精简文案）；其余 draft 误用与 `ShikiConflictError` 仅在开发构建校验，生产构建对非法写安全忽略（包括 `reaction` 内同步 `form.reset()` / `form.submit()` 与 `$ui(name)` 非法键/空名）。开发构建里，冲突和循环的消息逐个列出涉及的 reaction：声明位置（`文件:行:列`）、它读了哪些状态、写了哪些状态。同一状态不能由两个 `reaction` 同时写入，合并到一个 `reaction`，或把动作移到 `watch`。文案的优先级是规则自己的 `message` > 表单 `messages` > `setDefaultMessages` > `zhCN`，见 [内置文案与国际化](/guide/validation#内置文案与国际化)。
 
 ## 类型索引
 
