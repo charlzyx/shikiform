@@ -3,7 +3,7 @@ import { createForm, defineEffects } from '@shikiform/core'
 import { createEngine } from '../packages/core/src/engine/create'
 import { deepMerge } from '../packages/core/src/engine/field-ui'
 import { isPatchable, setIn } from '../packages/core/src/draft/patch'
-import { deleteAt, setAt } from '../packages/core/src/shared/path'
+import { deleteAt, getAt, setAt } from '../packages/core/src/shared/path'
 
 describe.each(['development', 'production'])('prototype hijacking protection (#13) in %s', (mode) => {
   beforeEach(() => vi.stubEnv('NODE_ENV', mode))
@@ -117,5 +117,79 @@ describe.each(['development', 'production'])('prototype hijacking protection (#1
     expect((forked.fields as any).required).toBeUndefined()
     expect(Object.prototype.hasOwnProperty.call(forked.fields, '__proto__')).toBe(false)
     expect(forked.fields!.a).toEqual({ required: false })
+  })
+
+  it('createPatchDraft isolates non-own constructor/prototype reads on $value, $componentProps, and arrays (#16-10)', () => {
+    const ownCtor = JSON.parse('{"constructor":{"ok":1}}')
+    const form = createForm<any>({
+      initialValues: { user: { name: 'a' }, items: [{ n: 1 }, { n: 2 }], custom: ownCtor },
+    })
+
+    let valueCtor: unknown = 'unset'
+    let uiCtor: unknown = 'unset'
+    let arrCtor: unknown = 'unset'
+    let mapped: unknown
+    let filtered: unknown
+    let sliced: unknown
+    let ownCtorVal: unknown
+
+    expect(() => {
+      form.batch((d) => {
+        valueCtor = d.user.$value['constructor']
+        d.user.$value['constructor']['prototype']['polluted'] = 'pwned_value'
+      })
+    }).toThrow(TypeError)
+    expect(valueCtor).toBeUndefined()
+
+    expect(() => {
+      form.batch((d) => {
+        uiCtor = d.user.$componentProps['constructor']
+        d.user.$componentProps['constructor']['prototype']['polluted'] = 'pwned_ui'
+      })
+    }).toThrow(TypeError)
+    expect(uiCtor).toBeUndefined()
+
+    expect(() => {
+      form.batch((d) => {
+        arrCtor = d.items.$value['constructor']
+        d.items.$value['constructor']['prototype']['polluted'] = 'pwned_arr'
+      })
+    }).toThrow(TypeError)
+    expect(arrCtor).toBeUndefined()
+
+    // Array species methods (map/filter/slice) still work and own `constructor` data is still readable
+    form.batch((d) => {
+      mapped = d.items.$value.map((row: any) => row.n)
+      filtered = d.items.$value.filter((row: any) => row.n > 1).map((row: any) => row.n)
+      sliced = d.items.$value.slice(0, 1).map((row: any) => row.n)
+      ownCtorVal = d.custom.$value.constructor.ok
+    })
+    expect(mapped).toEqual([1, 2])
+    expect(filtered).toEqual([2])
+    expect(sliced).toEqual([1])
+    expect(ownCtorVal).toBe(1)
+  })
+
+  it('getAt and form.getValue do not read prototype chain properties (#16-10)', () => {
+    const withOwn = JSON.parse('{"__proto__":{"k":1},"constructor":"c","toString":"s"}')
+    expect(getAt({ a: {} }, 'a.constructor')).toBeUndefined()
+    expect(getAt({ a: {} }, 'a.constructor.constructor')).toBeUndefined()
+    expect(getAt({ a: {} }, 'a.__proto__')).toBeUndefined()
+    expect(getAt({ a: {} }, 'a.__proto__.toString')).toBeUndefined()
+    expect(getAt({ a: {} }, 'a.toString')).toBeUndefined()
+    expect(getAt({ a: [1, 2] }, 'a.map')).toBeUndefined()
+    expect(getAt({ fn: () => 1 }, 'fn.name')).toBeUndefined()
+    expect(getAt({ own: withOwn }, 'own.__proto__.k')).toBe(1)
+    expect(getAt({ own: withOwn }, 'own.constructor')).toBe('c')
+    expect(getAt({ own: withOwn }, 'own.toString')).toBe('s')
+
+    const form = createForm<any>({ initialValues: { a: {}, arr: [1, 2], own: withOwn } })
+    expect(form.getValue('a.constructor.constructor')).toBeUndefined()
+    expect(form.getValue('a.__proto__.toString')).toBeUndefined()
+    expect(form.getValue('a.toString')).toBeUndefined()
+    expect(form.getValue('arr.map')).toBeUndefined()
+    expect(form.getValue('own.__proto__.k')).toBe(1)
+    expect(form.getValue('own.constructor')).toBe('c')
+    expect(form.getValue('own.toString')).toBe('s')
   })
 })

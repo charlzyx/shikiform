@@ -131,7 +131,7 @@ export function getAt(root: unknown, path: string): unknown {
   if (!path) return root
   let cur: unknown = root
   for (const part of pathSegments(path)) {
-    if (cur == null || (typeof cur !== 'object' && typeof cur !== 'function')) return undefined
+    if (cur == null || typeof cur !== 'object' || !hasOwn(cur, part)) return undefined
     cur = (cur as Record<string, unknown>)[part]
   }
   return cur

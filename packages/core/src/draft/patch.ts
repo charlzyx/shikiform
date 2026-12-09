@@ -140,7 +140,9 @@ export function createPatchDraft(
 ): any {
   const walk = (source: () => unknown): any => {
     let node: any = source()
-    for (const key of keys) node = node == null ? undefined : node[key]
+    for (const key of keys) {
+      node = node != null && typeof node === 'object' && hasOwn(node, key) ? node[key] : undefined
+    }
     return node
   }
   const current = (): any => walk(read)
@@ -154,7 +156,9 @@ export function createPatchDraft(
         if (Array.isArray(node) && prop === Symbol.iterator) return Array.prototype[Symbol.iterator]
         return node?.[prop]
       }
-      if (typeof prop === 'string' && prop === '__proto__' && (!node || !hasOwn(node, prop))) return undefined
+      if ((prop === '__proto__' || prop === 'constructor' || prop === 'prototype') && (!node || !hasOwn(node, prop))) {
+        return undefined
+      }
       const value = node?.[prop]
       if (Array.isArray(node) && typeof prop === 'string' && typeof value === 'function') {
         if (ARRAY_MUTATORS.has(prop)) {
