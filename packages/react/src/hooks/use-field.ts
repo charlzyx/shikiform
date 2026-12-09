@@ -240,34 +240,40 @@ export function useNamedField(name: string, options?: UseFieldOptions, primaryFi
   if (ui && (typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') warnInstanceOptions(path, ui, options!)
   const validatorRefs = useRef<Array<((value: any, ctx: any) => any) | undefined>>([])
   const validatorWrappers = useRef<Array<((value: any, ctx: any) => any) | undefined>>([])
-  const spec = options && !ui
-    ? {
-        rules: stabilizeJsxRules(options.rules, validatorRefs.current, validatorWrappers.current),
-        required: options.required,
-        visible: options.visible,
-        disabled: options.disabled,
-        readOnly: options.readOnly,
-        omit: options.omit,
-      }
-    : undefined
   const leased = useRef<JsxFieldLease | undefined>(undefined)
+  const hasRules = !ui && options?.rules !== undefined
+  const hasRequired = !ui && options?.required !== undefined
+  const hasOmit = !ui && options?.omit !== undefined
+  const hasVisible = !ui && options?.visible !== undefined
+  const hasDisabled = !ui && options?.disabled !== undefined
+  const hasReadOnly = !ui && options?.readOnly !== undefined
   // Release on unmount, form change, or when a JSX prop is removed. Row moves carry the same FieldModel
   // to the new path, so omitting `path` here avoids wiping errors / inflight checks on move; a genuine
   // path switch to a different model is released in the commit effect below.
   useCommitEffect(() => () => {
     leased.current?.()
     leased.current = undefined
-  }, [
-    form, spec?.rules !== undefined, spec?.required !== undefined, spec?.omit !== undefined,
-    spec?.visible !== undefined, spec?.disabled !== undefined, spec?.readOnly !== undefined,
-  ])
+  }, [form, hasRules, hasRequired, hasOmit, hasVisible, hasDisabled, hasReadOnly])
   useCommitEffect(() => {
     form.registerField(path, {})
     if (leased.current && (leased.current.form !== form || leasePath('', leased.current.lease) !== path)) {
       leased.current()
       leased.current = undefined
     }
-    leased.current = spec && applyJsxField(form, path, spec)
+    if (!options || ui) {
+      validatorRefs.current.length = 0
+      leased.current = undefined
+      return
+    }
+    const spec = {
+      rules: stabilizeJsxRules(options.rules, validatorRefs.current, validatorWrappers.current),
+      required: options.required,
+      visible: options.visible,
+      disabled: options.disabled,
+      readOnly: options.readOnly,
+      omit: options.omit,
+    }
+    leased.current = applyJsxField(form, path, spec)
   })
   useJsxEnum(form, path, ui ? undefined : options?.enum)
   useFieldGroupRegistration(path)
