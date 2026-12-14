@@ -9,7 +9,7 @@ import { ShikiUsageError, showDraftPath } from '../errors'
 import { arrayIndex } from '../shared/dense-array'
 import { deepEqual } from '../shared/equal'
 import { hasOwn } from '../shared/has-own'
-import { appendValueKey, assertUnambiguousWritePath, deleteAt, getAt, normalizePath, parentPath, pathSegments, setAt } from '../shared/path'
+import { assertUnambiguousWritePath, deleteAt, getAt, normalizePath, parentPath, pathSegments } from '../shared/path'
 import type { FlagName } from '../state/flags'
 import type { FieldModel } from '../state/field-model'
 import type { FieldStore } from '../state/field-store'
@@ -19,6 +19,7 @@ import type { FormOptions } from '../types-effects'
 import { checkDraftRules, isEmpty, optionIncludes, type Rule } from '../validation/rules'
 import type { Validator } from '../validation/validator'
 import { prepareUiWrite, uiKeyOf, type FieldUi } from './field-ui'
+import { collectPatchEntries, newValue, sameJsxEnum, syncEnumOptions, ValueRecheckQueue, type ValueChange } from './write-helpers'
 
 interface EnumLoad {
   binding: EnumBinding
@@ -56,8 +57,11 @@ export interface WriterDeps {
  */
 export class StateWriter {
   private enumLoads = new Map<FieldModel, EnumLoad>()
+  private readonly rechecks: ValueRecheckQueue
 
-  constructor(private readonly deps: WriterDeps, private enumLoadsPaused = false) {}
+  constructor(private readonly deps: WriterDeps, private enumLoadsPaused = false) {
+    this.rechecks = new ValueRecheckQueue(deps)
+  }
 
   resumeEnumLoads(): void {
     if (!this.enumLoadsPaused) return
@@ -156,7 +160,14 @@ export class StateWriter {
   enqueue(op: WriteOp, patch: boolean): void {
     const scheduler = this.deps.scheduler
     if (scheduler.writes.stageState(op, patch) || scheduler.current()) return
-    if (op.apply()) scheduler.enqueueFromDirty()
+    let ok = false
+    try {
+      const applied = op.apply()
+      ok = true
+      if (applied) scheduler.enqueueFromDirty()
+    } finally {
+      if (!ok) this.deps.notifier.resetDirtyPaths()
+    }
     scheduler.flush()
   }
 
@@ -173,24 +184,28 @@ export class StateWriter {
 
   private applyExternal(path: string, value: unknown, prepared?: ValueChange): boolean {
     const { store, notifier, scheduler, validator } = this.deps
-    if (!this.commitValue(path, value, false, prepared)) return false
-    const field = store.ensure(path)
-    if (!field.edited) {
-      field.edited = true
-      scheduler.markDirty(`${path}:edited`)
-      notifier.bumpPath(path)
-    }
-    if (!store.edited) {
-      store.edited = true
-      scheduler.bumpMeta()
-    }
-    scheduler.enqueueFromDirty()
-    scheduler.flush()
-    // An error already on screen is re-checked on every edit, whatever the trigger. An async attempt still in
-    // flight (or waiting out its debounce) is aborted too, so a late result cannot land on the new value (#122).
-    // `$canSubmit` / the `Submit` button come back when that replacement check passes.
-    validator.queueEdit(field)
-    return true
+    let changed = false
+    scheduler.holdFlush(() => {
+      if (!this.commitValue(path, value, false, prepared, true)) return
+      changed = true
+      const field = store.ensure(path)
+      if (!field.edited) {
+        field.edited = true
+        scheduler.markDirty(`${path}:edited`)
+        notifier.bumpPath(path)
+      }
+      if (!store.edited) {
+        store.edited = true
+        scheduler.bumpMeta()
+      }
+      scheduler.enqueueFromDirty()
+      scheduler.flush()
+      // An error already on screen is re-checked on every edit, whatever the trigger. An async attempt still in
+      // flight (or waiting out its debounce) is aborted too, so a late result cannot land on the new value (#122).
+      // `$canSubmit` / the `Submit` button come back when that replacement check passes.
+      validator.queueEdit(field)
+    })
+    return changed
   }
 
   /** Apply a deep partial object update in a single reaction/watch flush (`form.patchValues`). */
@@ -231,39 +246,49 @@ export class StateWriter {
   commitPatch(entries: readonly [string, unknown][]): void {
     if (!entries.length) return
     const { store, notifier, scheduler, validator } = this.deps
-    const changed: FieldModel[] = []
-    for (const [rawPath, rawValue] of entries) {
-      const path = normalizePath(rawPath)
-      const value = (typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production' ? unwrapReadonly(rawValue) : rawValue
-      if (scheduler.writes.recording) {
-        this.writeValue(path, value, false, true)
-        continue
+    scheduler.holdFlush(() => {
+      const changed: FieldModel[] = []
+      for (const [rawPath, rawValue] of entries) {
+        const path = normalizePath(rawPath)
+        const value = (typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production' ? unwrapReadonly(rawValue) : rawValue
+        if (scheduler.writes.recording) {
+          this.writeValue(path, value, false, true)
+          continue
+        }
+        if (!this.commitValue(path, value, false, undefined, true)) continue
+        const field = store.ensure(path)
+        changed.push(field)
+        if (!field.edited) {
+          field.edited = true
+          scheduler.markDirty(`${path}:edited`)
+          notifier.bumpPath(path)
+        }
       }
-      if (!this.commitValue(path, value, false)) continue
-      const field = store.ensure(path)
-      changed.push(field)
-      if (!field.edited) {
-        field.edited = true
-        scheduler.markDirty(`${path}:edited`)
-        notifier.bumpPath(path)
+      if (!changed.length) return
+      if (!store.edited) {
+        store.edited = true
+        scheduler.bumpMeta()
       }
-    }
-    if (!changed.length) return
-    if (!store.edited) {
-      store.edited = true
-      scheduler.bumpMeta()
-    }
-    scheduler.enqueueFromDirty()
-    scheduler.flush()
-    for (const field of changed) validator.queueEdit(field)
+      scheduler.enqueueFromDirty()
+      scheduler.flush()
+      for (const field of changed) validator.queueEdit(field)
+    })
   }
 
   /** Start or hit cache for an `EnumSource` / `EnumBinding` declared via `fields` or an item template. */
   loadDeclaredEnum(path: string, binding: EnumBinding): void {
     const field = this.deps.store.ensure(path)
     if (field.enumFromEffect || field.jsxEnum !== undefined) return
-    const cached = binding.source.cached(binding.params)
-    if (cached && deepEqual(field.enumOptions, cached)) return
+    const sync = syncEnumOptions(binding)
+    if (sync) {
+      this.cancelEnumLoad(field)
+      if (!deepEqual(field.enumOptions, sync)) {
+        this.deps.store.setEnumOptions(field, sync)
+        this.deps.notifier.bumpPath(path)
+        this.deps.scheduler.markDirty(`${path}:enum`)
+      }
+      return
+    }
     this.loadEnum(path, binding)
   }
 
@@ -280,8 +305,8 @@ export class StateWriter {
     if (validator.triggersFor(path).includes('onBlur')) validator.scheduleValidate(path)
   }
 
-  commitValue(path: string, value: unknown, fromReaction: boolean, prepared?: ValueChange): boolean {
-    const { store, scheduler, declarations } = this.deps
+  commitValue(path: string, value: unknown, fromReaction: boolean, prepared?: ValueChange, external = false): boolean {
+    const { store, notifier, scheduler, declarations, validator } = this.deps
     // A reaction write marks the field computed (excluded from `dirty`), also when the derived value already
     // equals the current one (an initial value that is already right). It stays in the submit payload unless
     // this field is omitted (its own `omit`, or an ancestor's).
@@ -291,42 +316,48 @@ export class StateWriter {
     if (!change) return false
     const { after, old, parent, key, missing } = change
     store.values = after
-    if (missing) {
-      let extendedArray = false
-      const noteCreated = (containerPath: string, createdKey: string) => {
-        scheduler.markDirty(`${containerPath}:keys`)
-        const idx = arrayIndex(createdKey)
-        if (idx !== undefined && Array.isArray(getAt(store.values, containerPath))) {
-          scheduler.markDirtyRows(containerPath, new Set([idx]))
-          scheduler.markStructure(containerPath)
-          extendedArray = true
+    let ok = false
+    try {
+      if (missing) {
+        let extendedArray = false
+        const noteCreated = (containerPath: string, createdKey: string) => {
+          scheduler.markDirty(`${containerPath}:keys`)
+          const idx = arrayIndex(createdKey)
+          if (idx !== undefined && Array.isArray(getAt(store.values, containerPath))) {
+            scheduler.markDirtyRows(containerPath, new Set([idx]))
+            scheduler.markStructure(containerPath)
+            extendedArray = true
+          }
         }
+        noteCreated(parent, key)
+        // A deep write can create several missing object/array entries in one operation.
+        let child = parent
+        while (child) {
+          const ancestor = parentPath(child) ?? ''
+          const seg = child.slice(ancestor ? ancestor.length + 1 : 0)
+          const container = getAt(before, ancestor)
+          if (container != null && hasOwn(container, seg)) break
+          noteCreated(ancestor, seg)
+          child = ancestor
+        }
+        if (extendedArray) declarations.applyItemTemplates()
       }
-      noteCreated(parent, key)
-      // A deep write can create several missing object/array entries in one operation.
-      let child = parent
-      while (child) {
-        const ancestor = parentPath(child) ?? ''
-        const seg = child.slice(ancestor ? ancestor.length + 1 : 0)
-        const container = getAt(before, ancestor)
-        if (container != null && hasOwn(container, seg)) break
-        noteCreated(ancestor, seg)
-        child = ancestor
+      this.deps.carryRowIdentity?.(path, before, store.values)
+      // A changed value invalidates external (`setErrors`) messages on this path, its ancestors and descendants.
+      validator.clearExternalAround(path)
+      const replacement = (value != null && typeof value === 'object') || (old != null && typeof old === 'object')
+      if (replacement) this.rechecks.onReplacement(path, old, value, before, external)
+      if (!external) {
+        const ownField = store.get(path)
+        if (ownField) this.rechecks.note(ownField, before, false)
       }
-      if (extendedArray) declarations.applyItemTemplates()
+      scheduler.markValueChanged(path, replacement ? { before, after: store.values, fields: store.fields.keys() } : undefined, !!prepared)
+      if (replacement) this.rechecks.pruneDisappeared(path)
+      ok = true
+      return true
+    } finally {
+      if (!ok) notifier.resetDirtyPaths()
     }
-    this.deps.carryRowIdentity?.(path, before, store.values)
-    // A changed value invalidates external (`setErrors`) messages on this path, its ancestors and descendants.
-    this.deps.validator.clearExternalAround(path)
-    if (Array.isArray(old) || Array.isArray(value)) {
-      scheduler.markDirtyRows(path, 'all')
-      scheduler.markStructure(path)
-      declarations.applyItemTemplates()
-    }
-    const replacement = (value != null && typeof value === 'object') || (old != null && typeof old === 'object')
-    if (replacement) this.deps.validator.noteReplacement(path, before)
-    scheduler.markValueChanged(path, replacement ? { before, after: store.values, fields: store.fields.keys() } : undefined, !!prepared)
-    return true
   }
 
   private makeOp(path: string, key: string, value: unknown): WriteOp | undefined {
@@ -413,12 +444,21 @@ export class StateWriter {
     if (value === undefined) {
       field.enumFromEffect = false
       field.enumEffect = undefined
+      const wasLoading = field.enumLoading
       this.cancelEnumLoad(field)
       const jsx = field.jsxEnum
       const binding = Array.isArray(jsx) ? undefined : jsx ?? this.deps.declarations.declaredEnumBinding(path)
-      const next = binding ? binding.source.cached(binding.params) : asOptions(jsx) ?? this.deps.declarations.declaredEnum(path)
-      if (binding && !next) return this.loadEnum(path, binding)
-      if (deepEqual(field.enumOptions, next)) return false
+      const next = binding ? syncEnumOptions(binding) : asOptions(jsx) ?? this.deps.declarations.declaredEnum(path)
+      if (binding && !next) {
+        const cleared = !deepEqual(field.enumOptions, [])
+        if (cleared) {
+          this.deps.store.setEnumOptions(field, [])
+          this.afterEnum(path)
+        }
+        const started = this.loadEnum(path, binding)
+        return wasLoading || cleared || started
+      }
+      if (!wasLoading && deepEqual(field.enumOptions, next)) return false
       this.deps.store.setEnumOptions(field, next)
       this.afterEnum(path)
       return true
@@ -427,19 +467,21 @@ export class StateWriter {
     field.enumEffect = value
     const effectBinding = toEnumBinding(value)
     if (effectBinding) {
-      const cached = effectBinding.source.cached(effectBinding.params)
-      if (cached) {
+      const sync = syncEnumOptions(effectBinding)
+      if (sync) {
+        const wasLoading = field.enumLoading
         this.cancelEnumLoad(field)
-        if (deepEqual(field.enumOptions, cached)) return false
-        this.deps.store.setEnumOptions(field, cached)
+        if (!wasLoading && deepEqual(field.enumOptions, sync)) return false
+        this.deps.store.setEnumOptions(field, sync)
         this.afterEnum(path)
         return true
       }
       return this.loadEnum(path, effectBinding)
     }
+    const wasLoading = field.enumLoading
     this.cancelEnumLoad(field)
     const options = asOptions(value) ?? []
-    if (deepEqual(field.enumOptions, options)) return false
+    if (!wasLoading && deepEqual(field.enumOptions, options)) return false
     this.deps.store.setEnumOptions(field, options)
     this.afterEnum(path)
     return true
@@ -464,25 +506,27 @@ export class StateWriter {
     const binding = toEnumBinding(input)
     const next = binding ?? asOptions(input) ?? []
     if (!sameJsxEnum(field.jsxEnum, next)) {
-      const first = field.jsxEnum === undefined
-      field.jsxEnum = next
-      if (!field.enumFromEffect) {
-        if (binding) {
-          this.loadEnum(path, binding)
-        } else {
-          // Supersede an in-flight load (an earlier binding or a reaction's that has since been replaced).
-          this.cancelEnumLoad(field)
-          if (!deepEqual(field.enumOptions, next)) {
-            store.setEnumOptions(field, next as EnumOption[])
-            notifier.bumpPath(path)
-            scheduler.markDirty(`${path}:enum`)
-            // An update behaves like `$enum` (policy applies, in the commit); the first mount like a declaration.
-            if (!first) this.afterEnum(path)
+      scheduler.holdFlush(() => {
+        const first = field.jsxEnum === undefined
+        field.jsxEnum = next
+        if (!field.enumFromEffect) {
+          const sync = binding ? syncEnumOptions(binding) : (next as EnumOption[])
+          if (sync) {
+            this.cancelEnumLoad(field)
+            if (!deepEqual(field.enumOptions, sync)) {
+              store.setEnumOptions(field, sync)
+              notifier.bumpPath(path)
+              scheduler.markDirty(`${path}:enum`)
+              // An update behaves like `$enum` (policy applies, in the commit); the first mount like a declaration.
+              if (!first) this.afterEnum(path)
+            }
+          } else if (binding) {
+            this.loadEnum(path, binding)
           }
         }
-      }
-      scheduler.enqueueFromDirty()
-      scheduler.flush()
+        scheduler.enqueueFromDirty()
+        scheduler.flush()
+      })
     }
     return field
   }
@@ -495,21 +539,37 @@ export class StateWriter {
     path = field.path
     field.jsxEnum = undefined
     if (field.enumFromEffect) return
-    const wasLoading = field.enumLoading
-    this.cancelEnumLoad(field)
-    const declBinding = declarations.declaredEnumBinding(path)
-    if (declBinding) {
-      this.loadEnum(path, declBinding)
-      return
-    }
-    const next = declarations.declaredEnum(path)
-    if (wasLoading || !deepEqual(field.enumOptions, next)) {
-      store.setEnumOptions(field, next)
-      notifier.bumpPath(path)
-      scheduler.markDirty(`${path}:enum`)
-    }
-    scheduler.enqueueFromDirty()
-    scheduler.flush()
+    scheduler.holdFlush(() => {
+      const wasLoading = field.enumLoading
+      this.cancelEnumLoad(field)
+      const declBinding = declarations.declaredEnumBinding(path)
+      if (declBinding) {
+        const sync = syncEnumOptions(declBinding)
+        if (sync) {
+          if (wasLoading || !deepEqual(field.enumOptions, sync)) {
+            store.setEnumOptions(field, sync)
+            this.afterEnum(path)
+          }
+        } else {
+          if (wasLoading || !deepEqual(field.enumOptions, [])) {
+            store.setEnumOptions(field, [])
+            this.afterEnum(path)
+          }
+          this.loadEnum(path, declBinding)
+        }
+        scheduler.enqueueFromDirty()
+        scheduler.flush()
+        return
+      }
+      const next = declarations.declaredEnum(path)
+      if (wasLoading || !deepEqual(field.enumOptions, next)) {
+        store.setEnumOptions(field, next)
+        notifier.bumpPath(path)
+        scheduler.markDirty(`${path}:enum`)
+      }
+      scheduler.enqueueFromDirty()
+      scheduler.flush()
+    })
   }
 
   private loadEnum(path: string, binding: EnumBinding): boolean {
@@ -525,6 +585,7 @@ export class StateWriter {
     if (this.enumLoadsPaused) return true
 
     const isCurrent = () => this.enumLoads.get(field) === load && store.get(field.path) === field
+    const wait = binding.source.debounce
     const start = () => {
       if (!isCurrent()) return
       load.timer = undefined
@@ -534,15 +595,19 @@ export class StateWriter {
       load.controller = ac
       field.enumLoading = true
       notifier.bumpPath(field.path)
-      void binding.source.load(binding.params, ac.signal).then(
+      const pending = binding.source.load(binding.params, ac.signal)
+      if (wait > 0 && !scheduler.flushing) notifier.emit()
+      void pending.then(
         (options) => {
           if (!isCurrent()) return
-          this.enumLoads.delete(field)
-          store.setEnumOptions(field, options)
-          field.enumLoading = false
-          this.afterEnum(field.path)
-          scheduler.enqueueFromDirty()
-          scheduler.flush()
+          scheduler.holdFlush(() => {
+            this.enumLoads.delete(field)
+            store.setEnumOptions(field, options)
+            field.enumLoading = false
+            this.afterEnum(field.path)
+            scheduler.enqueueFromDirty()
+            scheduler.flush()
+          })
         },
         () => {
           if (!isCurrent()) return
@@ -553,7 +618,6 @@ export class StateWriter {
         },
       )
     }
-    const wait = binding.source.debounce
     if (wait > 0) load.timer = setTimeout(start, wait)
     else start()
     return true
@@ -562,18 +626,24 @@ export class StateWriter {
   /** Remove one object key. Does not splice an array index and does not mark the parent computed. */
   private applyDrop(path: string, prepared: { before: unknown; after: unknown }): boolean {
     const parent = parentPath(path) ?? ''
-    const { store, scheduler } = this.deps
+    const { store, notifier, scheduler } = this.deps
     const before = store.values
     const after = prepared.before === before ? prepared.after : deleteAt(before, path)
     if (before === after) return false
     store.values = after
-    scheduler.markDirty(`${parent}:keys`)
-    this.deps.carryRowIdentity?.(parent, before, store.values)
-    this.deps.validator.clearExternalAround(path)
-    this.deps.validator.noteReplacement(path, before)
-    scheduler.markValueChanged(path, { before, after: store.values, fields: store.fields.keys() })
-    for (const pruned of store.pruneDropped(path)) this.deps.notifier.prunePath(pruned)
-    return true
+    let ok = false
+    try {
+      scheduler.markDirty(`${parent}:keys`)
+      this.deps.carryRowIdentity?.(parent, before, store.values)
+      this.deps.validator.clearExternalAround(path)
+      this.deps.validator.noteReplacement(path, before)
+      scheduler.markValueChanged(path, { before, after: store.values, fields: store.fields.keys() })
+      for (const pruned of store.pruneDropped(path)) notifier.prunePath(pruned)
+      ok = true
+      return true
+    } finally {
+      if (!ok) notifier.resetDirtyPaths()
+    }
   }
 
   /** `enumPolicy: 'clear'` drops a value the new options no longer include. */
@@ -603,35 +673,6 @@ export class StateWriter {
   }
 }
 
-interface ValueChange {
-  before: unknown
-  after: unknown
-  old: unknown
-  parent: string
-  key: string
-  missing: boolean
-}
-
-function newValue(path: string, value: unknown, before: unknown): ValueChange | undefined {
-  const parent = parentPath(path) ?? ''
-  const owner = getAt(before, parent)
-  const key = path.slice(parent ? parent.length + 1 : 0)
-  const old = getAt(before, path)
-  const missing = !!path && (owner == null || !hasOwn(owner, key))
-  const createsOwnKey = missing && owner && typeof owner === 'object' && (!Array.isArray(owner) || arrayIndex(key) !== undefined)
-  if (deepEqual(old, value) && !createsOwnKey) return undefined
-  return { before, after: setAt(before, path, value), old, parent, key, missing }
-}
-
-/** Same JSX enum: equal static lists, or the same source with equal params. */
-function sameJsxEnum(prev: EnumOption[] | EnumBinding | undefined, next: EnumOption[] | EnumBinding): boolean {
-  if (prev === undefined) return false
-  if (isEnumBinding(prev) || isEnumBinding(next)) {
-    return isEnumBinding(prev) && isEnumBinding(next) && prev.source === next.source && deepEqual(prev.params, next.params)
-  }
-  return deepEqual(prev, next)
-}
-
 /** Peel a UI patch, a development view, or an effect draft so the store never holds a proxy. */
 function storedValue(value: unknown): unknown {
   const ui = prepareUiWrite(value)
@@ -639,43 +680,4 @@ function storedValue(value: unknown): unknown {
   let next = value
   if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') next = unwrapReadonly(next)
   return unwrapDraft(next)
-}
-
-function isPlainPatchObject(value: unknown): value is Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
-  const proto = Object.getPrototypeOf(value)
-  return proto === Object.prototype || proto === null
-}
-
-function collectPatchEntries(
-  node: Record<string, unknown>,
-  current: unknown,
-  prefix: string,
-  out: [string, unknown][],
-  seen = new WeakSet<object>(),
-): void {
-  if (seen.has(node)) {
-    if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') {
-      throw new ShikiUsageError(
-        `Cyclic object passed to form.patchValues() at "${prefix || '(root)'}". Pass acyclic patch data or use form.setValue() to assign a cyclic reference whole.`,
-      )
-    }
-    return
-  }
-  seen.add(node)
-  try {
-    const keys = Object.keys(node)
-    if (!keys.length) {
-      if (prefix && !isPlainPatchObject(current)) out.push([prefix, {}])
-      return
-    }
-    for (const key of keys) {
-      const path = appendValueKey(prefix, key)
-      const val = node[key]
-      if (isPlainPatchObject(val)) collectPatchEntries(val, isPlainPatchObject(current) ? current[key] : undefined, path, out, seen)
-      else out.push([path, val])
-    }
-  } finally {
-    seen.delete(node)
-  }
 }

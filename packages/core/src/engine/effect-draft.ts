@@ -9,7 +9,7 @@ import type { Declarations } from '../declarations/declarations'
 import { pendingAt } from '../draft/pending'
 import { createPatchDraft, DELETE, isPatchable, setIn } from '../draft/patch'
 import { readonlyValue } from '../draft/readonly'
-import type { Scheduler } from '../effects/scheduler'
+import type { Scheduler, WritePass } from '../effects/scheduler'
 import { toEnumBinding, type EnumBinding } from '../enum/enum-source'
 import { showDraftPath, ShikiUsageError } from '../errors'
 import { arrayIndex, deleteArrayIndex } from '../shared/dense-array'
@@ -19,6 +19,7 @@ import type { FieldStore } from '../state/field-store'
 import { effectiveFlag, emptyFlags, type FlagName } from '../state/flags'
 import type { TreeOps } from '../structure/trees'
 import { uiNestedWrite, type FieldUi } from './field-ui'
+import { syncEnumOptions } from './write-helpers'
 import type { StateWriter } from './writes'
 
 export interface EffectDraftDeps {
@@ -43,8 +44,9 @@ export class EffectDrafts {
       return (typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production' ? readonlyValue(value, path) : value
     }
     if (!isPatchable(value)) return value
+    const pass = this.deps.scheduler.activePass()
     return createPatchDraft(
-      () => this.peekValue(path), (keys, next, kind) => this.commitValue(keys.reduce(appendValueKey, path), next, kind),
+      () => this.peekValue(path), (keys, next, kind) => this.commitValue(pass, keys.reduce(appendValueKey, path), next, kind),
       this.deps.scheduler.reactionScope(),
     )
   }
@@ -52,10 +54,11 @@ export class EffectDrafts {
   readUiKey(path: string, key: UiKey): unknown {
     const value = this.deps.fieldUi.read(path, key)
     if (!this.deps.scheduler.writes.recording || !OBJECT_UI_KEYS.has(key) || !isPatchable(value)) return value
+    const pass = this.deps.scheduler.activePass()
     return createPatchDraft(
       () => this.deps.fieldUi.live(path, key),
       (keys, next) => {
-        this.assertOpen(path, `$${key}`)
+        if (!this.assertOpen(pass, path, `$${key}`)) return
         this.deps.writer.writeState(path, `$${key}`, uiNestedWrite(keys, next))
       },
       this.deps.scheduler.reactionScope(),
@@ -65,8 +68,9 @@ export class EffectDrafts {
   readEnum(path: string): unknown {
     const list = () => this.enumList(path)
     if (!this.deps.scheduler.writes.recording || !isPatchable(list())) return list()
+    const pass = this.deps.scheduler.activePass()
     return createPatchDraft(list, (keys, value, kind) => {
-      this.assertOpen(path, '$enum')
+      if (!this.assertOpen(pass, path, '$enum')) return
       if (this.enumBinding(path)) throw enumBindingMutation(path)
       const base = list()
       const next = keys.length === 0 && kind === 'mutate' ? value : setIn(Array.isArray(base) ? base : [], keys, kind === 'delete' ? DELETE : value)
@@ -80,16 +84,17 @@ export class EffectDrafts {
       return pending?.value ?? this.deps.declarations.rulesAt(path, field)
     }
     if (!this.deps.scheduler.writes.recording || !Array.isArray(list())) return list()
+    const pass = this.deps.scheduler.activePass()
     return createPatchDraft(list, (keys, value, kind) => {
-      this.assertOpen(path, '$rules')
+      if (!this.assertOpen(pass, path, '$rules')) return
       const base = list()
       const next = keys.length === 0 && kind === 'mutate' ? value : setIn(Array.isArray(base) ? base : [], keys, kind === 'delete' ? DELETE : value)
       this.deps.writer.writeState(path, '$rules', next)
     }, this.deps.scheduler.reactionScope())
   }
 
-  private commitValue(path: string, value: unknown, kind: 'set' | 'mutate' | 'delete'): void {
-    this.assertOpen(path, '$value')
+  private commitValue(pass: WritePass | undefined, path: string, value: unknown, kind: 'set' | 'mutate' | 'delete'): void {
+    if (!this.assertOpen(pass, path, '$value')) return
     if (kind === 'mutate') {
       this.commitArray(path, value as unknown[])
     } else if (kind === 'delete') {
@@ -114,11 +119,12 @@ export class EffectDrafts {
   }
 
   /** A draft captured inside a pass and mutated after it returns would write with no subscriber context. */
-  private assertOpen(path: string, key: string): void {
+  private assertOpen(pass: WritePass | undefined, path: string, key: string): boolean {
     if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') {
       const scheduler = this.deps.scheduler
       const tracker = scheduler.current()
-      if (tracker?.recordWrites || (!tracker && scheduler.writes.depth > 0)) return
+      const open = pass ? pass.open : Boolean(tracker?.recordWrites || (!tracker && scheduler.writes.depth > 0))
+      if (open) return true
       const shown = `${showDraftPath(path)}.${key}`
       throw new ShikiUsageError(
         `${shown} was changed after the reaction, watch, or batch that read it returned. ` +
@@ -126,6 +132,7 @@ export class EffectDrafts {
           `write with form.batch((d) => { … }) or form.setValue(${JSON.stringify(path)}, …).`,
       )
     }
+    return true
   }
 
   readRequired(path: string): boolean {
@@ -162,7 +169,18 @@ export class EffectDrafts {
     const { pending, field } = this.project(path, 'enum')
     if (Array.isArray(pending?.value)) return pending.value
     if (pending && pending.value === undefined) return this.fallbackEnum(path, field).options
-    if (pending || field?.enumFromEffect || field?.path === path) return field?.enumOptions ?? []
+    if (pending) {
+      const pendingBinding = toEnumBinding(pending.value)
+      if (pendingBinding) {
+        const sync = syncEnumOptions(pendingBinding)
+        if (sync) return sync
+        const prev = field?.enumFromEffect ? toEnumBinding(field.enumEffect) : undefined
+        const same = prev?.source === pendingBinding.source &&
+          prev.source.key(prev.params) === pendingBinding.source.key(pendingBinding.params)
+        return same ? field?.enumOptions ?? [] : []
+      }
+    }
+    if (field?.enumFromEffect || field?.path === path) return field?.enumOptions ?? []
     return this.fallbackEnum(path, field).options
   }
 
@@ -179,8 +197,8 @@ export class EffectDrafts {
     if (Array.isArray(jsx)) return { options: jsx }
     const binding = jsx ?? declarations.declaredEnumBinding(path)
     if (binding) {
-      const cached = binding.source.cached(binding.params)
-      if (cached) return { binding, options: cached }
+      const sync = syncEnumOptions(binding)
+      if (sync) return { binding, options: sync }
       const prior = jsx ?? (field && declarations.declaredEnumBinding(field.path))
       const sameSource = prior?.source === binding.source && binding.source.key(prior.params) === binding.source.key(binding.params)
       return { binding, options: sameSource && !field?.enumFromEffect ? field?.enumOptions ?? [] : [] }

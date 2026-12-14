@@ -17,11 +17,26 @@ interface OmitNode {
 
 /** Build a path trie of own-omitted descendants under `root`. The requested root itself is retained. */
 function buildOmitTrie(source: OmitSource, root: string): OmitNode | undefined {
-  const prefix = root ? root + '.' : ''
+  const rootSegs = root ? pathSegments(root) : undefined
   let trie: OmitNode | undefined
   for (const path of source.fields.keys()) {
-    if (!path || !path.startsWith(prefix) || source.own(path, 'omit') !== true) continue
-    const segments = pathSegments(path.slice(prefix.length))
+    if (!path || source.own(path, 'omit') !== true) continue
+    let segments: string[]
+    if (!rootSegs) {
+      segments = pathSegments(path)
+    } else {
+      const allSegs = pathSegments(path)
+      if (allSegs.length <= rootSegs.length) continue
+      let matches = true
+      for (let i = 0; i < rootSegs.length; i++) {
+        if (allSegs[i] !== rootSegs[i]) {
+          matches = false
+          break
+        }
+      }
+      if (!matches) continue
+      segments = allSegs.slice(rootSegs.length)
+    }
     if (!segments.length) continue
     let node = (trie ??= {})
     for (const seg of segments) {
@@ -147,7 +162,7 @@ function stripCopy(
     for (const key of Object.keys(node)) {
       const child = children?.get(key)
       if (child?.omitSelf) continue
-      const nextPath = child?.children ? joinPath(absPath, key) : ''
+      const nextPath = child?.children ? appendValueKey(absPath, key) : ''
       Object.defineProperty(copy, key, {
         value: stripCopy((node as Record<string, unknown>)[key], child, nextPath, keepIndexesAt, seen, ancestors),
         enumerable: true,

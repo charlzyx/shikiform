@@ -19,19 +19,28 @@ export class Notifier {
   private pendingPrune = new Set<string>()
   private dirtyPaths = new Set<string>()
   private dirtyReset = false
+  private prunedPathFloor = 0
+  private prunedStructFloor = 0
+  private prunedDepFloor = 0
   private debugVersion = 0
   private metaVersion = 0
   private pendingMeta = false
 
   subscribePath(path: string, listener: () => void): () => void {
+    if (!this.pathVersion.has(path) && this.prunedPathFloor > 0) this.pathVersion.set(path, this.prunedPathFloor)
     return addListener(this.pathListeners, path, listener)
   }
 
   subscribeStructure(path: string, listener: () => void): () => void {
+    if (!this.structVersion.has(path) && this.prunedStructFloor > 0) this.structVersion.set(path, this.prunedStructFloor)
     return addListener(this.structListeners, path, listener)
   }
 
   subscribeDep(dep: string, listener: () => void): () => void {
+    if (!this.depVersion.has(dep) && this.prunedDepFloor > 0) {
+      this.trackDepPath(dep)
+      this.depVersion.set(dep, this.prunedDepFloor)
+    }
     return addListener(this.depListeners, dep, listener)
   }
 
@@ -77,15 +86,15 @@ export class Notifier {
   }
 
   getPathVersion(path: string): number {
-    return this.pathVersion.get(path) ?? 0
+    return this.pathVersion.get(path) ?? this.prunedPathFloor
   }
 
   getStructureVersion(path: string): number {
-    return this.structVersion.get(path) ?? 0
+    return this.structVersion.get(path) ?? this.prunedStructFloor
   }
 
   getDepVersion(dep: string): number {
-    return this.depVersion.get(dep) ?? 0
+    return this.depVersion.get(dep) ?? this.prunedDepFloor
   }
 
   getMetaVersion(): number {
@@ -97,7 +106,7 @@ export class Notifier {
   }
 
   bumpPath(path: string): void {
-    this.pathVersion.set(path, (this.pathVersion.get(path) ?? 0) + 1)
+    this.pathVersion.set(path, (this.pathVersion.get(path) ?? this.prunedPathFloor) + 1)
     this.pendingPaths.add(path)
     if (!path || this.dirtyPaths.size > 256) {
       this.dirtyReset = true
@@ -105,6 +114,12 @@ export class Notifier {
     } else if (!this.dirtyReset) {
       this.dirtyPaths.add(path)
     }
+  }
+
+  /** Force a full dirty comparison on the next check (e.g. if an op threw after mutating values). */
+  resetDirtyPaths(): void {
+    this.dirtyReset = true
+    this.dirtyPaths.clear()
   }
 
   /** Paths bumped since the last drain, or `null` when root or >256 paths changed (triggers full dirty scan). */
@@ -121,23 +136,25 @@ export class Notifier {
   }
 
   bumpStructure(path: string): void {
-    this.structVersion.set(path, (this.structVersion.get(path) ?? 0) + 1)
+    this.structVersion.set(path, (this.structVersion.get(path) ?? this.prunedStructFloor) + 1)
     this.pendingStruct.add(path)
+  }
+
+  private trackDepPath(dep: string): void {
+    const at = dep.lastIndexOf(':')
+    if (at > 0) {
+      const path = dep.slice(0, at)
+      let set = this.depsByPath.get(path)
+      if (!set) this.depsByPath.set(path, (set = new Set()))
+      set.add(dep)
+    }
   }
 
   /** A tracked `$` key changed (`path:value`, `:meta`, …). */
   bumpDep(dep: string): void {
     const prev = this.depVersion.get(dep)
-    if (prev === undefined) {
-      const at = dep.lastIndexOf(':')
-      if (at > 0) {
-        const path = dep.slice(0, at)
-        let set = this.depsByPath.get(path)
-        if (!set) this.depsByPath.set(path, (set = new Set()))
-        set.add(dep)
-      }
-    }
-    this.depVersion.set(dep, (prev ?? 0) + 1)
+    if (prev === undefined) this.trackDepPath(dep)
+    this.depVersion.set(dep, (prev ?? this.prunedDepFloor) + 1)
     this.pendingDepNotify.add(dep)
   }
 
@@ -157,29 +174,57 @@ export class Notifier {
     this.debugVersion += 1
     const paths = [...this.pendingPaths]
     const structs = [...this.pendingStruct]
+    const bumpedPaths = new Set(paths)
+    const bumpedStructs = new Set(structs)
     this.pendingPaths.clear()
     this.pendingStruct.clear()
-    for (const path of paths) this.pathListeners.get(path)?.forEach((fn) => fn())
-    for (const path of structs) this.structListeners.get(path)?.forEach((fn) => fn())
+    for (const path of paths) {
+      const list = this.pathListeners.get(path)
+      if (list) for (const fn of [...list]) if (this.pathListeners.get(path)?.has(fn)) fn()
+    }
+    for (const path of structs) {
+      const list = this.structListeners.get(path)
+      if (list) for (const fn of [...list]) if (this.structListeners.get(path)?.has(fn)) fn()
+    }
     if (this.pendingMeta) {
       this.pendingMeta = false
-      this.metaListeners.forEach((fn) => fn())
+      for (const fn of [...this.metaListeners]) if (this.metaListeners.has(fn)) fn()
     }
     const deps = [...this.pendingDepNotify]
+    const bumpedDeps = new Set(deps)
     this.pendingDepNotify.clear()
-    for (const dep of deps) this.depListeners.get(dep)?.forEach((fn) => fn())
-    this.debugListeners.forEach((fn) => fn())
+    for (const dep of deps) {
+      const list = this.depListeners.get(dep)
+      if (list) for (const fn of [...list]) if (this.depListeners.get(dep)?.has(fn)) fn()
+    }
+    for (const fn of [...this.debugListeners]) if (this.debugListeners.has(fn)) fn()
     if (this.pendingPrune.size) {
       const prune = [...this.pendingPrune]
       this.pendingPrune.clear()
       for (const path of prune) {
-        if (!this.pathListeners.has(path)) this.pathVersion.delete(path)
-        if (!this.structListeners.has(path)) this.structVersion.delete(path)
+        if (!this.pathListeners.has(path)) {
+          const old = this.pathVersion.get(path)
+          if (old !== undefined) {
+            this.prunedPathFloor = Math.max(this.prunedPathFloor, bumpedPaths.has(path) ? old : old + 1)
+            this.pathVersion.delete(path)
+          }
+        }
+        if (!this.structListeners.has(path)) {
+          const old = this.structVersion.get(path)
+          if (old !== undefined) {
+            this.prunedStructFloor = Math.max(this.prunedStructFloor, bumpedStructs.has(path) ? old : old + 1)
+            this.structVersion.delete(path)
+          }
+        }
         const pathDeps = this.depsByPath.get(path)
         if (pathDeps) {
           for (const dep of pathDeps) {
             if (!this.depListeners.has(dep)) {
-              this.depVersion.delete(dep)
+              const old = this.depVersion.get(dep)
+              if (old !== undefined) {
+                this.prunedDepFloor = Math.max(this.prunedDepFloor, bumpedDeps.has(dep) ? old : old + 1)
+                this.depVersion.delete(dep)
+              }
               pathDeps.delete(dep)
             }
           }

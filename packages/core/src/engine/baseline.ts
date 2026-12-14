@@ -2,12 +2,14 @@ import type { Declarations } from '../declarations/declarations'
 import { copyData } from '../draft/plain-clone'
 import { guardReactionAction, isWatchRunner, type Scheduler } from '../effects/scheduler'
 import { deepEqual, differsExcept } from '../shared/equal'
+import { arrayIndex } from '../shared/dense-array'
 import { hasOwn } from '../shared/has-own'
-import { deleteAt, getAt, normalizePath, parentPath, selfAndAncestors, setAt } from '../shared/path'
+import { deleteAt, getAt, joinPath, normalizePath, parentPath, selfAndAncestors, setAt } from '../shared/path'
 import { resetRowIds } from '../shared/reset-row-paths'
 import type { FieldStore } from '../state/field-store'
 import type { Notifier } from '../state/notifier'
 import type { ArrayOps } from '../structure/arrays'
+import { priorRowPath, reindexById } from '../structure/migrate'
 import type { TreeOps } from '../structure/trees'
 import type { FieldError, WriteOp } from '../types'
 import type { Validator } from '../validation/validator'
@@ -79,6 +81,7 @@ export class Baseline {
       }
       const before = scheduler.writes.values(store.values)
       const after = restoreAt(before, initial, path)
+      const spliced = path ? detectSplicedElement(before, after, path) : undefined
       const op: WriteOp = {
         key: `${path ?? ''}:reset`,
         apply: () => {
@@ -87,7 +90,7 @@ export class Baseline {
         },
       }
       if (baseline) this.baselines.set(op, baseline)
-      scheduler.writes.stageValue(after, op)
+      scheduler.writes.stageValue(after, op, spliced ? { priorPath: priorRowPath(() => [spliced.oldIds, spliced.newIds]) } : undefined)
       return
     }
     const initial = baseline?.values ?? store.initial
@@ -98,12 +101,91 @@ export class Baseline {
     const { store, notifier, scheduler, validator, declarations, arrays, trees } = this.deps
     if (baseline) store.initial = baseline.values
     const before = store.values
+    const spliced = path ? detectSplicedElement(before, values, path) : undefined
     store.values = values
     this.cache = undefined
+    if (spliced) {
+      const { parent, oldIds, newIds, dirty } = spliced
+      validator.reset(path, () => [new Map(), new Map()])
+      let clearedErrors = false
+      let clearedWarnings = false
+      for (const field of store.fields.values()) {
+        if (field.path !== path && !field.path.startsWith(path + '.')) continue
+        if (field.errors.length || field.schemaErrors.length || field.externalErrors.length) {
+          clearedErrors = true
+          notifier.bumpDep(`${field.path}:errors`)
+          scheduler.markDirty(`${field.path}:errors`)
+        }
+        if (field.warnings.length) {
+          clearedWarnings = true
+          notifier.bumpDep(`${field.path}:warnings`)
+          scheduler.markDirty(`${field.path}:warnings`)
+        }
+        if (field.touched) { notifier.bumpDep(`${field.path}:touched`); scheduler.markDirty(`${field.path}:touched`) }
+        if (field.edited) { notifier.bumpDep(`${field.path}:edited`); scheduler.markDirty(`${field.path}:edited`) }
+        if (field.validating) { notifier.bumpDep(`${field.path}:validating`); scheduler.markDirty(`${field.path}:validating`) }
+        notifier.bumpPath(field.path)
+      }
+      const reindexed = reindexById(store.fields, oldIds, newIds)
+      for (const { model } of reindexed.moved) store.recordParents(model.path)
+      store.onReindex?.(reindexed, oldIds, newIds)
+      scheduler.reindexRows(oldIds, newIds)
+      store.onReindexIds?.(oldIds, newIds)
+      for (const { from, model } of reindexed.moved) {
+        notifier.bumpPath(from)
+        notifier.bumpPath(model.path)
+        if (model.errors.length || model.schemaErrors.length || model.externalErrors.length) {
+          clearedErrors = true
+          scheduler.markDirty(`${from}:errors`)
+          scheduler.markDirty(`${model.path}:errors`)
+        }
+        if (model.warnings.length) {
+          clearedWarnings = true
+          scheduler.markDirty(`${from}:warnings`)
+          scheduler.markDirty(`${model.path}:warnings`)
+        }
+        if (model.touched) { scheduler.markDirty(`${from}:touched`); scheduler.markDirty(`${model.path}:touched`) }
+        if (model.edited) { scheduler.markDirty(`${from}:edited`); scheduler.markDirty(`${model.path}:edited`) }
+        if (model.validating) { scheduler.markDirty(`${from}:validating`); scheduler.markDirty(`${model.path}:validating`) }
+      }
+      if (clearedErrors) {
+        for (let cur: string | null = parent; cur; cur = parentPath(cur)) scheduler.markDirty(`${cur}:errors`)
+        scheduler.markDirty(':errors')
+        notifier.bumpDep(':errors')
+      }
+      if (clearedWarnings) {
+        for (let cur: string | null = parent; cur; cur = parentPath(cur)) scheduler.markDirty(`${cur}:warnings`)
+        scheduler.markDirty(':warnings')
+        notifier.bumpDep(':warnings')
+      }
+      arrays.carryIdentity(parent, before, values)
+      scheduler.markDirtyRows(parent, dirty)
+      scheduler.markStructure(parent, before, values)
+      const treeRoot = trees.root(parent)
+      if (treeRoot) {
+        scheduler.markDirtyPos(treeRoot, 'all')
+        if (treeRoot !== parent) scheduler.markStructure(treeRoot, before, values)
+      }
+      this.notifyValueReaders(parent, true)
+      for (const listenerPath of notifier.pathListenerKeys()) {
+        if (!parent || listenerPath === parent || listenerPath.startsWith(parent + '.')) notifier.bumpPath(listenerPath)
+      }
+      scheduler.enqueueFromDirty()
+      declarations.applyItemTemplates()
+      scheduler.bumpMeta()
+      for (const rec of scheduler.eachRecs.values()) rec.first = true
+      for (const id of scheduler.runners.keys()) {
+        if (isWatchRunner(id)) continue
+        scheduler.queue(id)
+      }
+      scheduler.flush()
+      scheduler.retrackWatches()
+      return
+    }
     validator.reset(path, () => resetRowIds(path ?? '', before, values, {
       treeRoot: trees.root(path ?? ''),
-      rowKey: (path) => trees.childRowKey(path) ?? arrays.rowKey(path),
-      treeAt: (path) => trees.root(path) === path ? trees.config(path) : undefined,
+      rowKey: (p) => trees.childRowKey(p) ?? arrays.rowKey(p),
+      treeAt: (p) => trees.root(p) === p ? trees.config(p) : undefined,
     }))
     if (!path) store.edited = false
     let clearedErrors = false
@@ -144,8 +226,12 @@ export class Baseline {
       if (isWatchRunner(id)) continue
       scheduler.queue(id)
     }
-    scheduler.flush()
-    scheduler.retrackWatches()
+    if (!path) {
+      scheduler.settleReset(() => declarations.applyItemTemplates())
+    } else {
+      scheduler.flush()
+      scheduler.retrackWatches()
+    }
   }
 
   /** `form.setInitialValues(values)`: replace the baseline, keep the values. */
@@ -231,7 +317,7 @@ export class Baseline {
       isPlainObject(initial)
     ) {
       const changed = this.notifier.takeDirtyPaths()
-      if (changed) {
+      if (changed && changed.size > 0) {
         let fallback = false
         const touchedTops = new Set<string>()
         for (const p of changed) {
@@ -284,19 +370,26 @@ export class Baseline {
    * so the field can be dirty while {@link Baseline.formDirty} skips the path and its subtree.
    * Walking ancestors is O(depth); the form-level compare still uses {@link getSkipIndex}.
    */
-  fieldDirty(path: string): boolean {
-    if (this.inheritedOmit(path)) return false
-    const current = getAt(this.store.values, path)
+  fieldDirty(path: string, values: unknown = this.store.values, project?: (at: string) => string | undefined): boolean {
+    if (this.inheritedOmit(path, project)) return false
+    const current = getAt(values, path)
     const initial = getAt(this.store.initial, path)
-    if (!this.store.parents.has(path)) return !deepEqual(current, initial)
-    return differsExcept(current, initial, path, this.getSkipIndex().paths)
+    const source = project ? project(path) : path
+    if (!source || !this.store.parents.has(source)) return !deepEqual(current, initial)
+    if (source === path) return differsExcept(current, initial, path, this.getSkipIndex().paths)
+    const prefix = source + '.'
+    const remapped = this.getSkipIndex().paths
+      .filter((p) => p.startsWith(prefix))
+      .map((p) => path + p.slice(source.length))
+    return differsExcept(current, initial, path, remapped)
   }
 
   /** Some ancestor's own `omit` is set. This node's own `omit` does not count. */
-  private inheritedOmit(path: string): boolean {
+  private inheritedOmit(path: string, project?: (at: string) => string | undefined): boolean {
     const chain = selfAndAncestors(path)
     for (let i = 1; i < chain.length; i++) {
-      if (this.store.own(chain[i]!, 'omit') === true) return true
+      const at = project ? project(chain[i]!) : chain[i]!
+      if (at !== undefined && this.store.own(at, 'omit') === true) return true
     }
     return false
   }
@@ -355,6 +448,34 @@ function restoreAt(current: unknown, initial: unknown, path: string | undefined)
   }
   const keepHole = Array.isArray(owner) && /^\d+$/.test(key) && Number(key) < owner.length
   return deleteAt(current, path, keepHole)
+}
+
+/** Detect when a scoped `reset('rows.0')` spliced an absent array index out, shifting later rows down. */
+function detectSplicedElement(before: unknown, after: unknown, path: string): {
+  parent: string
+  index: number
+  oldIds: Map<string, string>
+  newIds: Map<string, string>
+  dirty: Set<number>
+} | undefined {
+  const parent = parentPath(path) ?? ''
+  const key = path.slice(parent ? parent.length + 1 : 0)
+  const index = arrayIndex(key)
+  if (index === undefined) return undefined
+  const beforeArr = getAt(before, parent)
+  const afterArr = getAt(after, parent)
+  if (!Array.isArray(beforeArr) || !Array.isArray(afterArr) || afterArr.length !== beforeArr.length - 1) return undefined
+  const oldIds = new Map<string, string>()
+  const newIds = new Map<string, string>()
+  for (let i = 0; i < beforeArr.length; i++) {
+    const id = `slot:${i}`
+    oldIds.set(id, joinPath(parent, String(i)))
+    if (i < index) newIds.set(id, joinPath(parent, String(i)))
+    else if (i > index) newIds.set(id, joinPath(parent, String(i - 1)))
+  }
+  const dirty = new Set<number>()
+  for (let i = index; i < afterArr.length; i++) dirty.add(i)
+  return { parent, index, oldIds, newIds, dirty }
 }
 
 /** `setErrors` input as `[path, messages]` pairs. A `null` / empty entry clears that path. */

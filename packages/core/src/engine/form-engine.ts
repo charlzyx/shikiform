@@ -2,11 +2,11 @@ import { Declarations, type RegisterSpec } from '../declarations/declarations'
 import { createHandle, handlePath } from '../draft/handle'
 import type { DraftHost } from '../draft/host'
 import { readonlyValue } from '../draft/readonly'
-import { assertNotWritten, guardReactionAction, Scheduler, type EachDirty, type EachRec } from '../effects/scheduler'
+import { assertNotWritten, guardReactionAction, Scheduler, type EachDirty, type EachRec, type WritePass } from '../effects/scheduler'
 import { getAt, normalizePath } from '../shared/path'
 import { submitValueAt, validateResult } from './submit-values'
 import { shownErrors } from '../state/field-model'
-import { asOptions } from '../enum/enum-source'
+import { asOptions, toEnumBinding } from '../enum/enum-source'
 import { effectiveFlag, setRootFlag, type FlagAncestors } from '../state/flags'
 import { FieldStore } from '../state/field-store'
 import { Notifier } from '../state/notifier'
@@ -41,12 +41,20 @@ import { FieldUi, uiKeyOf } from './field-ui'
 import { forkEngineOptions } from './fork'
 import { pathDomId, uiDomId } from './dom-id'
 import { UiNodes, type UiJsx, type UiKind, type UiNodeView } from './ui-nodes'
+import { createScopedDraftHost, installDevFormDollarGuards, syncEnumOptions } from './write-helpers'
 import { StateWriter } from './writes'
 
 /** Form engine. No React and no UI. Parts: see `design/ARCHITECTURE.md`. */
 export class FormEngine<T = any, TSubmit = T> implements FormInstance<T, TSubmit>, DraftHost, EffectsRuntime<T> {
   private readonly rootDraft: Draft<T>
-  get draft(): Draft<T> { return this.draftScope() ? this.handle('') : this.rootDraft }
+  private readonly passHosts = new WeakMap<WritePass, DraftHost>()
+  get draft(): Draft<T> {
+    if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') {
+      const pass = this.scheduler.activePass()
+      if (pass) return this.scopedHandle(pass, '')
+    }
+    return this.draftScope() ? this.handle('') : this.rootDraft
+  }
   /** Options passed to {@link createForm}. */
   readonly options: FormOptions<T>
 
@@ -66,6 +74,7 @@ export class FormEngine<T = any, TSubmit = T> implements FormInstance<T, TSubmit
   private readonly baseline: Baseline
 
   constructor(options: FormOptions<T> = {}, deferEnumLoads = false) {
+    if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') installDevFormDollarGuards(FormEngine.prototype)
     this.options = options
     const store = (this.store = new FieldStore<T>((options.initialValues ?? {}) as T))
     const notifier = (this.notifier = new Notifier())
@@ -200,7 +209,7 @@ export class FormEngine<T = any, TSubmit = T> implements FormInstance<T, TSubmit
   batch(fn: (d: Draft<T>) => void): void {
     const scheduler = this.scheduler
     scheduler.holdFlush(() => {
-      scheduler.writes.batchLayer(() => fn(this.draft))
+      scheduler.writes.batchLayer(() => scheduler.withPass(() => fn(this.draft)))
       if (scheduler.writes.depth > 0 || scheduler.current()) return
       scheduler.applyBatch(this.store.values)
     })
@@ -367,21 +376,15 @@ export class FormEngine<T = any, TSubmit = T> implements FormInstance<T, TSubmit
     return this.arrays.keys(path, rowKey)
   }
 
-  treeConfig(path: string): TreeConfig {
-    return this.trees.config(path)
-  }
+  treeConfig(path: string): TreeConfig { return this.trees.config(path) }
 
   /** Longest registered tree root that contains `path` (used by anonymous node hooks). */
-  treeRoot(path: string): string | undefined {
-    return this.trees.root(path)
-  }
+  treeRoot(path: string): string | undefined { return this.trees.root(path) }
 
   // —— subscriptions ——
 
   /** Diagnostic counters: reaction id → run count. */
-  getDebugStats(): { runs: Record<string, number> } {
-    return { runs: Object.fromEntries(this.scheduler.runs) }
-  }
+  getDebugStats(): { runs: Record<string, number> } { return { runs: Object.fromEntries(this.scheduler.runs) } }
 
   /** Re-render when this path's value or field state changes. Returns the unsubscribe. */
   subscribePath(path: string, listener: () => void, kind: 'field' | 'ui' = 'field'): () => void {
@@ -394,9 +397,7 @@ export class FormEngine<T = any, TSubmit = T> implements FormInstance<T, TSubmit
   }
 
   /** Notified when `canSubmit`, `submitting`, `submitCount`, `dirty`, or `validating` change. */
-  subscribeMeta(listener: () => void): () => void {
-    return this.notifier.subscribeMeta(listener)
-  }
+  subscribeMeta(listener: () => void): () => void { return this.notifier.subscribeMeta(listener) }
 
   /** Snapshot for {@link FormEngine.subscribeMeta}. */
   getMetaVersion(): number { return this.notifier.getMetaVersion() }
@@ -407,14 +408,10 @@ export class FormEngine<T = any, TSubmit = T> implements FormInstance<T, TSubmit
   }
 
   /** Notified after every flush. Used when a selector read nothing. */
-  subscribeDebug(listener: () => void): () => void {
-    return this.notifier.subscribeDebug(listener)
-  }
+  subscribeDebug(listener: () => void): () => void { return this.notifier.subscribeDebug(listener) }
 
   /** Notified when one tracked `$` key changes. `dep` is the key `trackSelector` returned. */
-  subscribeDep(dep: string, listener: () => void): () => void {
-    return this.notifier.subscribeDep(dep, listener)
-  }
+  subscribeDep(dep: string, listener: () => void): () => void { return this.notifier.subscribeDep(dep, listener) }
 
   /** Snapshot for {@link FormEngine.subscribePath}. */
   getPathVersion(path: string, kind: 'field' | 'ui' = 'field'): number { return this.notifier.getPathVersion(kind === 'ui' ? path : normalizePath(path)) }
@@ -434,25 +431,24 @@ export class FormEngine<T = any, TSubmit = T> implements FormInstance<T, TSubmit
     return { value: tracked.value, deps: [...tracked.deps] }
   }
 
+  scopedHandle(pass: WritePass, path: string, watchRow = this.scheduler.current()?.readingRow): Draft<any> {
+    let host = this.passHosts.get(pass)
+    if (!host) this.passHosts.set(pass, (host = createScopedDraftHost(this, pass)))
+    return createHandle(host, normalizePath(path), host.draftScope?.(), watchRow ? (read) => this.scheduler.trackRowRead(read) : undefined)
+  }
+
   handle(path: string, watchRow = this.scheduler.current()?.readingRow): Draft<any> {
+    if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') {
+      const pass = this.scheduler.activePass()
+      if (pass) return this.scopedHandle(pass, path, watchRow)
+    }
     return createHandle(this, normalizePath(path), undefined, watchRow ? (read) => this.scheduler.trackRowRead(read) : undefined)
   }
 
-  readPath(handle: unknown): string | undefined {
-    return handlePath(handle)
-  }
-
-  childrenKey(path: string): string {
-    return this.trees.config(path).childrenKey
-  }
-
-  noteTree(path: string, childrenKey: string): void {
-    this.trees.note(path, childrenKey)
-  }
-
-  dirtyRowSet(path: string): Set<number> | 'all' | undefined {
-    return this.scheduler.dirtyRows.get(path)
-  }
+  readPath(handle: unknown): string | undefined { return handlePath(handle) }
+  childrenKey(path: string): string { return this.trees.config(path).childrenKey }
+  noteTree(path: string, childrenKey: string): void { this.trees.note(path, childrenKey) }
+  dirtyRowSet(path: string): Set<number> | 'all' | undefined { return this.scheduler.dirtyRows.get(path) }
 
   takeDirtyRows(path: string): Set<number> | 'all' | undefined {
     const value = this.scheduler.dirtyRows.get(path)
@@ -511,8 +507,20 @@ export class FormEngine<T = any, TSubmit = T> implements FormInstance<T, TSubmit
     }
     const uiKey = uiKeyOf(key)
     if (uiKey) return this.drafts.readUiKey(path, uiKey)
-    if (key === '$errors') return this.validator.aggregate(path, 'errors')
-    if (key === '$warnings') return this.validator.aggregate(path, 'warnings')
+    if (key === '$errors' || key === '$warnings') {
+      const kind = key === '$errors' ? 'errors' : 'warnings'
+      if (!scheduler.writes.pending.length) return this.validator.aggregate(path, kind)
+      scheduler.track(path, kind)
+      const source = scheduler.writes.project(path)
+      if (source === undefined) return []
+      const out: string[] = []
+      for (const [fp, f] of store.fields) {
+        if (source && fp !== source && !fp.startsWith(source + '.')) continue
+        if (!store.acceptsValidation(fp)) continue
+        out.push(...(kind === 'errors' ? shownErrors(f) : f.warnings))
+      }
+      return out
+    }
     if (key === '$visible' || key === '$disabled' || key === '$readOnly' || key === '$omit') {
       const name = key.slice(1) as 'visible' | 'disabled' | 'readOnly' | 'omit'
       // Ancestors too: a parent flag change must re-run readers of the child's effective value.
@@ -531,24 +539,31 @@ export class FormEngine<T = any, TSubmit = T> implements FormInstance<T, TSubmit
       scheduler.track(path, 'rules')
       return this.drafts.readRules(path)
     }
-    const field = store.ensure(path)
     if (key === '$validating') {
       scheduler.track(path, 'validating')
-      return path ? field.validating : store.validating
+      if (!path) return store.validating
+      const source = scheduler.writes.project(path)
+      return source !== undefined ? (store.get(source)?.validating ?? false) : false
     }
     if (key === '$touched') {
       scheduler.track(path, 'touched')
-      return field.touched
+      const source = scheduler.writes.project(path)
+      return source !== undefined ? (store.get(source)?.touched ?? false) : false
     }
     if (key === '$dirty') {
       // Derived: depends on the value, and on `:dirty`, marked when the baseline moves.
       scheduler.track(path, 'value')
       scheduler.track(path, 'dirty')
-      return path ? this.baseline.fieldDirty(path) : this.baseline.formDirty()
+      if (!path) return this.baseline.formDirty()
+      return scheduler.writes.pending.length
+        ? this.baseline.fieldDirty(path, this.drafts.peekValue(''), (at) => scheduler.writes.project(at))
+        : this.baseline.fieldDirty(path)
     }
     if (key === '$edited') {
       scheduler.track(path, path ? 'edited' : 'meta')
-      return path ? field.edited : store.edited
+      if (!path) return store.edited
+      const source = scheduler.writes.project(path)
+      return source !== undefined ? (store.get(source)?.edited ?? false) : false
     }
     if (key === '$canSubmit' || key === '$submitting' || key === '$submitCount') {
       scheduler.track('', 'meta')
@@ -587,11 +602,13 @@ export class FormEngine<T = any, TSubmit = T> implements FormInstance<T, TSubmit
   }
 
   releaseJsxField(path: string, lease?: unknown): void {
-    this.commitJsx(path, () => this.declarations.releaseJsxField(path, lease))
+    const target = (lease && typeof lease === 'object' && typeof (lease as { path?: string }).path === 'string') ? (lease as { path: string }).path : normalizePath(path)
+    this.commitJsx(target, () => this.declarations.releaseJsxField(path, lease))
   }
 
   releaseJsxFlags(path: string, lease?: unknown): void {
-    this.commitJsx(path, () => this.declarations.releaseJsxFlags(path, lease))
+    const target = (lease && typeof lease === 'object' && typeof (lease as { path?: string }).path === 'string') ? (lease as { path: string }).path : normalizePath(path)
+    this.commitJsx(target, () => this.declarations.releaseJsxFlags(path, lease))
   }
 
   private commitJsx<R>(path: string, update: () => R): R {
@@ -627,6 +644,7 @@ export class FormEngine<T = any, TSubmit = T> implements FormInstance<T, TSubmit
     const disabled = effectiveFlag(store, path, 'disabled', jsx?.disabled, ancestors)
     const readOnly = effectiveFlag(store, path, 'readOnly', jsx?.readOnly, ancestors)
     const active = visible && !disabled && !readOnly
+    const jsxBinding = !field?.enumFromEffect && jsx?.enum !== undefined ? toEnumBinding(jsx.enum) : undefined
     return {
       path,
       value: (typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production' ? readonlyValue(getAt(store.values, path), path) : getAt(store.values, path),
@@ -643,7 +661,7 @@ export class FormEngine<T = any, TSubmit = T> implements FormInstance<T, TSubmit
       dirty: path ? this.baseline.fieldDirty(path) : this.baseline.formDirty(),
       edited: path ? (field?.edited ?? false) : store.edited,
       validating: field?.validating ?? false,
-      options: (!field?.enumFromEffect ? asOptions(jsx?.enum) : undefined) ?? field?.enumOptions ?? [],
+      options: (!field?.enumFromEffect ? (jsxBinding ? syncEnumOptions(jsxBinding) : asOptions(jsx?.enum)) : undefined) ?? field?.enumOptions ?? [],
       loading: field?.enumLoading ?? false,
       id: pathDomId(path),
       ...this.fieldUi.view(path, ui),

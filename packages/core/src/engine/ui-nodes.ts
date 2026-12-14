@@ -1,5 +1,5 @@
 import { showDraftPath, ShikiUsageError } from '../errors'
-import type { Scheduler } from '../effects/scheduler'
+import type { Scheduler, WritePass } from '../effects/scheduler'
 import { createPatchDraft, isPatchable, unwrapDraft } from '../draft/patch'
 import { unwrapReadonly } from '../draft/readonly'
 import { OBJECT_UI_KEYS, type UiEffect, type UiKey } from '../state/field-model'
@@ -134,10 +134,11 @@ export class UiNodes {
       return this.fieldUi.read(path, uiKey)
     }
     if (scheduler.writes.recording && OBJECT_UI_KEYS.has(uiKey) && isPatchable(own)) {
+      const pass = scheduler.activePass()
       return createPatchDraft(
         () => this.ui.live(path, uiKey, name),
         (keys, next) => {
-          assertUiDraftOpen(this.scheduler, path, name, uiKey)
+          if (!assertUiDraftOpen(this.scheduler, pass, path, name, uiKey)) return
           this.write(path, name, `$${uiKey}`, uiNestedWrite(keys, next))
         },
         scheduler.reactionScope(),
@@ -219,6 +220,7 @@ export class UiNodes {
 
   /** Cancel any pending unmounted-UI warning timer when the form unmounts. */
   dispose(): void {
+    this.ready = false
     if (this.timer !== undefined) {
       clearTimeout(this.timer)
       this.timer = undefined
@@ -228,7 +230,6 @@ export class UiNodes {
   /** React has mounted (first field / UI effect): from now on, writes to a UI that never mounted warn once. */
   markReady(): void {
     if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') {
-      if (this.ready) return
       this.ready = true
       if (this.pending.size) this.schedule()
     }
@@ -290,10 +291,11 @@ function mountedNames(models: ReadonlyMap<string, UiModel>, everMounted: WeakSet
   return names
 }
 
-function assertUiDraftOpen(scheduler: Scheduler, path: string, name: string, key: string): void {
+function assertUiDraftOpen(scheduler: Scheduler, pass: WritePass | undefined, path: string, name: string, key: string): boolean {
   if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') {
     const tracker = scheduler.current()
-    if (tracker?.recordWrites || (!tracker && scheduler.writes.depth > 0)) return
+    const open = pass ? pass.open : Boolean(tracker?.recordWrites || (!tracker && scheduler.writes.depth > 0))
+    if (open) return true
     const shown = `${showDraftPath(path)}.$ui(${JSON.stringify(name)}).$${key}`
     throw new ShikiUsageError(
       `${shown} was changed after the reaction, watch, or batch that read it returned. ` +
@@ -301,6 +303,7 @@ function assertUiDraftOpen(scheduler: Scheduler, path: string, name: string, key
         `write with form.batch((d) => { … }).`,
     )
   }
+  return true
 }
 
 function assertUiState(path: string, name: string, key: string): void {

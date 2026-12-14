@@ -7,36 +7,20 @@ import type { Pos } from '../shared/tree-ops'
 import type { TrackedRow, WriteOp } from '../types'
 import { valueChangedAt, WriteJournal, type WorkingValues, type WriteBuffer } from './write-buffer'
 interface ValueCommit {
-  before: unknown
-  after: unknown
-  hasStructure: boolean
-  structures: Set<string>
-  changes: Map<string, boolean>
-  rowReaders: Set<string>
-  priorRowPaths: Map<string, string>
-  finish: (() => void)[]
+  before: unknown; after: unknown; hasStructure: boolean; structures: Set<string>
+  changes: Map<string, boolean>; rowReaders: Set<string>; priorRowPaths: Map<string, string>; finish: (() => void)[]
 }
+
+export interface WritePass { open: boolean }
 
 /** One running reaction / watch / selector. Reads become deps, writes are buffered. */
 export interface Tracker extends WriteBuffer {
-  id: string
-  recordDeps: boolean
-  recordWrites: boolean
-  deps: Set<string>
-  rowDeps?: Set<string>
-  readingRow?: boolean
-  pos?: Pos
-  nodePath?: string
-  draftScope?: DraftScope
+  id: string; recordDeps: boolean; recordWrites: boolean; deps: Set<string>
+  rowDeps?: Set<string>; readingRow?: boolean; pos?: Pos; nodePath?: string; draftScope?: DraftScope
 }
 
 /** Bookkeeping for one `reaction.each` installation. */
-export interface EachRec {
-  effect: Function
-  path: string
-  instances: Set<string>
-  first: boolean
-}
+export interface EachRec { effect: Function; path: string; instances: Set<string>; first: boolean }
 
 /** Occupant changes under one `each` root. Consumed when that `each` re-lists. */
 export interface EachDirty {
@@ -46,13 +30,7 @@ export interface EachDirty {
   pos: Set<string> | 'all' | undefined
 }
 
-export interface RunOptions {
-  id: string
-  deps: boolean
-  writes: boolean
-  pos?: Pos
-  nodePath?: string
-}
+export interface RunOptions { id: string; deps: boolean; writes: boolean; pos?: Pos; nodePath?: string }
 
 /**
  * Draft key → the write-op state it would read back.
@@ -70,14 +48,10 @@ const WRITTEN_STATE: Record<string, string> = {
 const REACTION_PREFIX = /^(reaction|each):/
 
 /** Ids of derivations (`reaction`, `each`). Watches and selectors are not derivations. */
-export function isReactionId(id: string): boolean {
-  return REACTION_PREFIX.test(id)
-}
+export function isReactionId(id: string): boolean { return REACTION_PREFIX.test(id) }
 
 /** Ids of watch effect runners (`watch:N` and `watch-each:N#...`, not the `watch-each:N` reconciler). */
-export function isWatchRunner(id: string): boolean {
-  return id.startsWith('watch:') || (id.startsWith('watch-each:') && id.includes('#'))
-}
+export function isWatchRunner(id: string): boolean { return id.startsWith('watch:') || (id.startsWith('watch-each:') && id.includes('#')) }
 
 /**
  * Dependency tracking and the reaction / watch run loop.
@@ -112,6 +86,7 @@ export class Scheduler {
   readonly eachRecs = new Map<string, EachRec>()
   readonly watchSources = new Map<string, () => void>()
   readonly stack: Tracker[] = []
+  private readonly passStack: WritePass[] = []
   flushing = false
   /** True during `createForm` initial flush; suppresses watch runners so initial reactions do not fire watches. */
   initializing = false
@@ -132,19 +107,24 @@ export class Scheduler {
   /** Runs once a flush settles, before notifications go out. The engine re-derives `dirty` here. */
   onSettle?: () => void
 
-  constructor(private readonly notifier: Notifier, devtools = false) {
-    this.devtools = devtools
-  }
+  constructor(private readonly notifier: Notifier, devtools = false) { this.devtools = devtools }
 
   nextId(prefix: string, site?: string): string {
-    this.seq += 1
-    const id = `${prefix}:${this.seq}`
+    const id = `${prefix}:${++this.seq}`
     if (site) this.sites.set(id, site)
     return id
   }
 
   current(): Tracker | undefined { return this.stack[this.stack.length - 1] }
+  activePass(): WritePass | undefined { return this.passStack[this.passStack.length - 1] }
   retrackWatches(): void { for (const retrack of this.watchSources.values()) retrack() }
+
+  withPass<R>(fn: () => R): R {
+    const pass: WritePass = { open: true }
+    this.passStack.push(pass)
+    try { return fn() }
+    finally { pass.open = false; this.passStack.pop() }
+  }
 
   reactionScope(): DraftScope | undefined {
     const active = this.current()
@@ -156,15 +136,12 @@ export class Scheduler {
 
   runWith<S>(opts: RunOptions, fn: () => S): { value: S; deps: Set<string>; rowDeps?: Set<string>; writes: WriteOp[] } {
     const tracker: Tracker = {
-      id: opts.id,
-      recordDeps: opts.deps,
-      recordWrites: opts.writes,
-      deps: new Set(),
-      writes: [],
-      pos: opts.pos,
-      nodePath: opts.nodePath,
+      id: opts.id, recordDeps: opts.deps, recordWrites: opts.writes,
+      deps: new Set(), writes: [], pos: opts.pos, nodePath: opts.nodePath,
     }
+    const pass: WritePass = { open: true }
     this.stack.push(tracker)
+    this.passStack.push(pass)
     try {
       const value = fn()
       if (value && typeof (value as unknown as Promise<unknown>).then === 'function') {
@@ -176,6 +153,8 @@ export class Scheduler {
       if (tracker.working) this.workByWrites.set(tracker.writes, tracker.working)
       return { value, deps: tracker.deps, rowDeps: tracker.rowDeps, writes: tracker.writes }
     } finally {
+      pass.open = false
+      this.passStack.pop()
       this.stack.pop()
     }
   }
@@ -309,6 +288,7 @@ export class Scheduler {
         rowReaders: new Set(), priorRowPaths: new Map(), finish: [],
       }
       this.valueCommit = commit
+      let appliedOk = false
       try {
         if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production' && id && isReactionId(id)) {
           this.lastWrites.set(id, writes.map((op) => op.key).filter(Boolean))
@@ -320,7 +300,9 @@ export class Scheduler {
         }
         this.enqueueFromDirty()
         if (commit?.hasStructure) this.queueChangedRows(commit)
+        appliedOk = true
       } finally {
+        if (!appliedOk) this.notifier.resetDirtyPaths()
         this.valueCommit = parent
       }
       for (const finish of commit?.finish ?? []) finish()
@@ -463,28 +445,16 @@ export class Scheduler {
   /** Merge dirty row indexes for `path` (keeps `'all'` if either side is `'all'`). Cleared when `flush` settles. */
   markDirtyRows(path: string, dirty: Set<number> | 'all'): void {
     const prev = this.dirtyRows.get(path)
-    if (prev === 'all' || dirty === 'all') {
-      this.dirtyRows.set(path, 'all')
-      return
-    }
-    if (!prev) {
-      this.dirtyRows.set(path, new Set(dirty))
-      return
-    }
+    if (prev === 'all' || dirty === 'all') { this.dirtyRows.set(path, 'all'); return }
+    if (!prev) { this.dirtyRows.set(path, new Set(dirty)); return }
     for (const index of dirty) prev.add(index)
   }
 
   /** Merge dirty tree positions for `path` (keeps `'all'` if either side is `'all'`). Cleared when `flush` settles. */
   markDirtyPos(path: string, dirty: Set<string> | 'all'): void {
     const prev = this.dirtyPos.get(path)
-    if (prev === 'all' || dirty === 'all') {
-      this.dirtyPos.set(path, 'all')
-      return
-    }
-    if (!prev) {
-      this.dirtyPos.set(path, new Set(dirty))
-      return
-    }
+    if (prev === 'all' || dirty === 'all') { this.dirtyPos.set(path, 'all'); return }
+    if (!prev) { this.dirtyPos.set(path, new Set(dirty)); return }
     for (const pos of dirty) prev.add(pos)
   }
 
@@ -586,49 +556,70 @@ export class Scheduler {
     return new ShikiCycleError(tail)
   }
 
+  /** Re-settle derived reactions across a full reset while suppressing watch runners, then re-track watch sources. */
+  settleReset(afterFirst?: () => void): void {
+    const prev = this.initializing
+    this.initializing = true
+    try {
+      if (!this.flushing && !this.flushHolds) {
+        this.flush()
+        afterFirst?.()
+        if (this.dirtyDeps.size || this.queued.size) { this.enqueueFromDirty(); this.flush() }
+      } else {
+        for (const id of [...this.queued]) if (isWatchRunner(id)) this.queued.delete(id)
+        this.runWaves()
+        afterFirst?.()
+        this.enqueueFromDirty()
+        this.runWaves()
+      }
+      this.retrackWatches()
+    } finally {
+      this.initializing = prev
+    }
+  }
+
+  private runWaves(): void {
+    let wave = 0
+    let failure: { error: unknown } | undefined
+    while (this.queued.size) {
+      wave += 1
+      if (wave > 10) throw failure ? failure.error : this.cycleError()
+      const ids = new Set<string>()
+      for (const id of this.queued) {
+        if (this.trackedRows.has(id)) {
+          const parent = id.slice(0, id.indexOf('#'))
+          if (this.queued.has(parent)) ids.add(parent)
+        }
+        ids.add(id)
+      }
+      for (const id of ids) {
+        // A runner earlier in this wave can change the row again before we reach it.
+        if (this.trackedRows.has(id) && this.queued.has(id.slice(0, id.indexOf('#')))) continue
+        if (!this.queued.delete(id)) continue
+        const run = this.runners.get(id)
+        if (!run || (failure && isWatchRunner(id))) continue
+        this.trace.push(id)
+        this.runs.set(id, (this.runs.get(id) ?? 0) + 1)
+        if (this.devtools) console.debug('[shikiform]', id)
+        try { run() }
+        catch (error) {
+          if (!isReactionId(id)) throw failure ? failure.error : error
+          failure ??= { error }
+        }
+      }
+    }
+    if (failure) throw failure.error
+  }
+
   flush(): void {
     if (this.flushing) return
-    if (this.flushHolds) {
-      this.flushRequested = true
-      return
-    }
+    if (this.flushHolds) { this.flushRequested = true; return }
     this.flushRequested = false
     this.flushing = true
     this.trace = []
     let settled = false
     try {
-      let wave = 0
-      let failure: { error: unknown } | undefined
-      while (this.queued.size) {
-        wave += 1
-        if (wave > 10) throw failure ? failure.error : this.cycleError()
-        const ids = new Set<string>()
-        for (const id of this.queued) {
-          if (this.trackedRows.has(id)) {
-            const parent = id.slice(0, id.indexOf('#'))
-            if (this.queued.has(parent)) ids.add(parent)
-          }
-          ids.add(id)
-        }
-        for (const id of ids) {
-          // A runner earlier in this wave can change the row again before we reach it.
-          if (this.trackedRows.has(id) && this.queued.has(id.slice(0, id.indexOf('#')))) continue
-          if (!this.queued.delete(id)) continue
-          const run = this.runners.get(id)
-          if (!run || (failure && isWatchRunner(id))) continue
-          this.trace.push(id)
-          this.runs.set(id, (this.runs.get(id) ?? 0) + 1)
-          if (this.devtools) console.debug('[shikiform]', id)
-          try {
-            run()
-          } catch (error) {
-            if (!isReactionId(id)) throw failure ? failure.error : error
-            // Other derivations still need to see this edit, including downstream waves.
-            failure ??= { error }
-          }
-        }
-      }
-      if (failure) throw failure.error
+      this.runWaves()
       settled = true
     } finally {
       this.queued.clear()

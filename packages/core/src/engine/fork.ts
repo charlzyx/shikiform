@@ -1,10 +1,13 @@
 import type { Declarations } from '../declarations/declarations'
 import { copyData } from '../draft/plain-clone'
-import { normalizePath, parentPath, pathSegments } from '../shared/path'
+import { hasOwn } from '../shared/has-own'
+import { appendValueKey, normalizePath, parentPath, pathSegments } from '../shared/path'
 import type { FieldStore } from '../state/field-store'
 import type { TreeOps } from '../structure/trees'
 import type { FieldSpec } from '../types'
 import type { FormOptions } from '../types-effects'
+
+const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 
 export interface ForkDeps {
   store: FieldStore<any>
@@ -48,7 +51,11 @@ function matchSelfFlag(entries: Record<string, FieldSpec>, targetSegs: readonly 
 
 function cleanSpec(spec: FieldSpec): FieldSpec {
   const out: Record<string, unknown> = {}
-  for (const [k, v] of Object.entries(spec)) if (v !== undefined) out[k] = v
+  for (const [k, v] of Object.entries(spec)) {
+    if (v !== undefined && !UNSAFE_KEYS.has(k)) {
+      Object.defineProperty(out, k, { value: v, enumerable: true, configurable: true, writable: true })
+    }
+  }
   return out as FieldSpec
 }
 
@@ -69,8 +76,12 @@ function stripPrefix<V>(
       }
     }
     if (!ok) continue
+    const subSegs = keySegs.slice(targetSegs.length)
+    if (subSegs.some((seg) => UNSAFE_KEYS.has(seg))) continue
+    const subPath = subSegs.reduce(appendValueKey, '')
+    if (!subPath || UNSAFE_KEYS.has(subPath)) continue
     matched.push({
-      subPath: keySegs.slice(targetSegs.length).join('.'),
+      subPath,
       wildcards: wildcardCount(keySegs),
       value,
     })
@@ -78,8 +89,16 @@ function stripPrefix<V>(
   if (!matched.length) return undefined
   matched.sort((a, b) => b.wildcards - a.wildcards)
   const out: Record<string, V> = {}
-  for (const item of matched) out[item.subPath] = merge(out[item.subPath], item.value)
-  return out
+  for (const item of matched) {
+    const prev = hasOwn(out, item.subPath) ? out[item.subPath] : undefined
+    Object.defineProperty(out, item.subPath, {
+      value: merge(prev, item.value),
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    })
+  }
+  return Object.keys(out).length ? out : undefined
 }
 
 /**

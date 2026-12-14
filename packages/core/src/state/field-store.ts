@@ -46,8 +46,29 @@ export class FieldStore<T = any> {
   readonly parents = new Set<string>()
   /** Called once after a model is created. Declarations use it to revive a dormant declaration. */
   onCreate?: (path: string) => void
+  private _onReindex?: (result: ReindexResult, oldIds: ReadonlyMap<string, string>, newIds: ReadonlyMap<string, string>) => void
   /** Called with the models an array / tree change dropped or moved, before the new value is written. */
-  onReindex?: (result: ReindexResult, oldIds: ReadonlyMap<string, string>, newIds: ReadonlyMap<string, string>) => void
+  get onReindex(): ((result: ReindexResult, oldIds: ReadonlyMap<string, string>, newIds: ReadonlyMap<string, string>) => void) | undefined {
+    return this._onReindex
+  }
+  set onReindex(fn: ((result: ReindexResult, oldIds: ReadonlyMap<string, string>, newIds: ReadonlyMap<string, string>) => void) | undefined) {
+    this._onReindex = fn && ((result, oldIds, newIds) => {
+      fn(result, oldIds, newIds)
+      if (result.dropped.length && oldIds.size > newIds.size) {
+        const live = new Set(newIds.values())
+        const vacated = [...oldIds.values()].filter((p) => !live.has(p))
+        if (vacated.length) {
+          for (const model of result.dropped) {
+            for (let cur = parentPath(model.path); cur; cur = parentPath(cur)) {
+              if (vacated.some((v) => cur === v || cur!.startsWith(v + '.'))) this.parents.delete(cur)
+              else break
+            }
+          }
+        }
+      }
+      for (const { model } of result.moved) this.recordParents(model.path)
+    })
+  }
   /** Called with the row id → path maps of an array / tree change (named UI nodes follow their rows). */
   onReindexIds?: (oldIds: ReadonlyMap<string, string>, newIds: ReadonlyMap<string, string>) => void
   /** Called after an array / tree change wrote its new value. */
@@ -100,7 +121,6 @@ export class FieldStore<T = any> {
   /** Record all ancestor paths of `path` so parent-level flag/replacement/dirty checks visit it. */
   recordParents(path: string): void {
     for (let cursor = parentPath(path); cursor; cursor = parentPath(cursor)) {
-      if (this.parents.has(cursor)) break
       this.parents.add(cursor)
     }
   }
@@ -157,26 +177,35 @@ export class FieldStore<T = any> {
     if (!path) return []
     const pruned: string[] = []
     const self = this.fields.get(path)
+    let keptSelf = false
     if (!self) {
       pruned.push(path)
     } else if (isPrunableField(self)) {
       this.fields.delete(path)
       pruned.push(path)
+    } else {
+      keptSelf = true
     }
-    if (!this.parents.has(path)) return pruned
+    if (!this.parents.has(path)) {
+      if (keptSelf) this.recordParents(path)
+      return pruned
+    }
     const prefix = path + '.'
-    let keptDescendant = false
+    const kept: string[] = []
     for (const [fieldPath, field] of [...this.fields]) {
       if (!fieldPath.startsWith(prefix)) continue
       if (isPrunableField(field)) {
         this.fields.delete(fieldPath)
-        this.parents.delete(fieldPath)
         pruned.push(fieldPath)
       } else {
-        keptDescendant = true
+        kept.push(fieldPath)
       }
     }
-    if (!keptDescendant) this.parents.delete(path)
+    for (const p of [...this.parents]) {
+      if (p === path || p.startsWith(prefix)) this.parents.delete(p)
+    }
+    if (keptSelf) this.recordParents(path)
+    for (const keptPath of kept) this.recordParents(keptPath)
     return pruned
   }
 }

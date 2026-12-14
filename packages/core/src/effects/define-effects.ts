@@ -139,6 +139,16 @@ function watchSourceDeps(runtime: EffectsRuntime<any>, source: unknown): Set<str
   const path = runtime.readPath(source)
   if (path !== undefined) return new Set([`${path}:value`])
   if (typeof source === 'function') return runtime.trackOnly(() => (source as (d: Draft<any>) => unknown)(runtime.draft)).deps
+  if (source && typeof source === 'object') {
+    if (typeof (source as { getSubmitValues?: unknown }).getSubmitValues === 'function') {
+      throw new ShikiUsageError(
+        'Cannot pass form to watch(); inside defineEffects use watch(draft, (d) => …) or watch(draft.field, (d) => …); in React use useWatch(form, (d) => …).',
+      )
+    }
+    throw new ShikiUsageError(
+      'watch() received a value object instead of a handle or selector (did you write watch(draft.$value, …)? Pass the handle itself: watch(draft, (d) => …) or watch(draft.field, (d) => …), or a function watch((d) => d.$value, …)).',
+    )
+  }
   throw new ShikiUsageError('watch takes a draft handle (watch(draft.city, …)), a list of handles (watch([draft.a, draft.b], …)), or a function (watch((d) => d.city.$value, …)).')
 }
 
