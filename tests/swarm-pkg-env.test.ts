@@ -1,5 +1,6 @@
 import { execFileSync, spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -33,6 +34,64 @@ const ESBUILD = path.join(ROOT, 'node_modules', '.bin', 'esbuild')
 const TSUP = path.join(ROOT, 'node_modules', '.bin', 'tsup')
 const CORE_DIR = path.join(ROOT, 'packages/core')
 const REACT_DIR = path.join(ROOT, 'packages/react')
+const DIST_LOCK_DIR = path.join(
+  tmpdir(),
+  `shikiform-dist-build-lock-${createHash('sha1').update(ROOT).digest('hex').slice(0, 16)}`,
+)
+const REQUIRED_DIST_FILES = [
+  path.join(CORE_DIR, 'dist/index.js'),
+  path.join(CORE_DIR, 'dist/index.dev.js'),
+  path.join(CORE_DIR, 'dist/index.cjs'),
+  path.join(CORE_DIR, 'dist/index.d.ts'),
+  path.join(CORE_DIR, 'dist/index.d.cts'),
+  path.join(CORE_DIR, 'dist/internal.js'),
+  path.join(CORE_DIR, 'dist/internal.dev.js'),
+  path.join(CORE_DIR, 'dist/internal.cjs'),
+  path.join(CORE_DIR, 'dist/internal.d.ts'),
+  path.join(CORE_DIR, 'dist/internal.d.cts'),
+  path.join(REACT_DIR, 'dist/index.js'),
+  path.join(REACT_DIR, 'dist/index.dev.js'),
+  path.join(REACT_DIR, 'dist/index.cjs'),
+  path.join(REACT_DIR, 'dist/index.d.ts'),
+  path.join(REACT_DIR, 'dist/index.d.cts'),
+]
+
+function ensureBuiltDist(): void {
+  const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+  const isComplete = () => REQUIRED_DIST_FILES.every((file) => existsSync(file))
+  const deadline = Date.now() + 90_000
+
+  while (Date.now() < deadline) {
+    if (!existsSync(DIST_LOCK_DIR) && isComplete()) return
+    try {
+      mkdirSync(DIST_LOCK_DIR)
+    } catch (err: unknown) {
+      if ((err as NodeJS.ErrnoException)?.code !== 'EEXIST') throw err
+      try {
+        if (Date.now() - statSync(DIST_LOCK_DIR).mtimeMs > 120_000) {
+          rmSync(DIST_LOCK_DIR, { recursive: true, force: true })
+          continue
+        }
+      } catch {
+        // Lock was just released by the builder worker; loop and re-check.
+      }
+      sleep(50)
+      continue
+    }
+
+    try {
+      if (!isComplete()) {
+        execFileSync(TSUP, [], { cwd: CORE_DIR, encoding: 'utf8' })
+        execFileSync(TSUP, [], { cwd: REACT_DIR, encoding: 'utf8' })
+      }
+      return
+    } finally {
+      rmSync(DIST_LOCK_DIR, { recursive: true, force: true })
+    }
+  }
+
+  throw new Error('Timed out waiting for packages/{core,react}/dist build lock')
+}
 
 type AssertEqual<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : never
 
@@ -43,20 +102,8 @@ afterEach(() => {
 
 describe('swarm/pkg-env-surface regression suite', () => {
   beforeAll(() => {
-    if (
-      !existsSync(path.join(CORE_DIR, 'dist/index.dev.js')) ||
-      !existsSync(path.join(CORE_DIR, 'dist/internal.dev.js')) ||
-      !existsSync(path.join(CORE_DIR, 'dist/index.js'))
-    ) {
-      execFileSync(TSUP, [], { cwd: CORE_DIR, encoding: 'utf8' })
-    }
-    if (
-      !existsSync(path.join(REACT_DIR, 'dist/index.dev.js')) ||
-      !existsSync(path.join(REACT_DIR, 'dist/index.js'))
-    ) {
-      execFileSync(TSUP, [], { cwd: REACT_DIR, encoding: 'utf8' })
-    }
-  }, 30_000)
+    ensureBuiltDist()
+  }, 90_000)
 
   it('orders package.json exports conditions strictly: types -> development -> default inside import, leaving require & top-level default intact', () => {
     const corePkg = JSON.parse(readFileSync(path.join(CORE_DIR, 'package.json'), 'utf8'))

@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -14,11 +15,68 @@ const CORE_DIR = path.join(ROOT, 'packages/core')
 const REACT_DIR = path.join(ROOT, 'packages/react')
 const CORE_SRC = path.join(ROOT, 'packages/core/src/index.ts')
 const REACT_SRC = path.join(ROOT, 'packages/react/src/index.ts')
-const CORE_DEV_DIST = path.join(CORE_DIR, 'dist/index.dev.js')
-const CORE_INTERNAL_DEV_DIST = path.join(CORE_DIR, 'dist/internal.dev.js')
-const CORE_DEFAULT_DIST = path.join(CORE_DIR, 'dist/index.js')
-const REACT_DEV_DIST = path.join(REACT_DIR, 'dist/index.dev.js')
-const REACT_DEFAULT_DIST = path.join(REACT_DIR, 'dist/index.js')
+const DIST_LOCK_DIR = path.join(
+  tmpdir(),
+  `shikiform-dist-build-lock-${createHash('sha1').update(ROOT).digest('hex').slice(0, 16)}`,
+)
+const REQUIRED_DIST_FILES = [
+  path.join(CORE_DIR, 'dist/index.js'),
+  path.join(CORE_DIR, 'dist/index.dev.js'),
+  path.join(CORE_DIR, 'dist/index.cjs'),
+  path.join(CORE_DIR, 'dist/index.d.ts'),
+  path.join(CORE_DIR, 'dist/index.d.cts'),
+  path.join(CORE_DIR, 'dist/internal.js'),
+  path.join(CORE_DIR, 'dist/internal.dev.js'),
+  path.join(CORE_DIR, 'dist/internal.cjs'),
+  path.join(CORE_DIR, 'dist/internal.d.ts'),
+  path.join(CORE_DIR, 'dist/internal.d.cts'),
+  path.join(REACT_DIR, 'dist/index.js'),
+  path.join(REACT_DIR, 'dist/index.dev.js'),
+  path.join(REACT_DIR, 'dist/index.cjs'),
+  path.join(REACT_DIR, 'dist/index.d.ts'),
+  path.join(REACT_DIR, 'dist/index.d.cts'),
+]
+
+/**
+ * Cross-worker atomic build guard so concurrent Vitest workers on a fresh CI checkout
+ * (where `packages/*\/dist` does not exist yet) build `core` strictly before `react` once.
+ */
+function ensureBuiltDist(): void {
+  const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+  const isComplete = () => REQUIRED_DIST_FILES.every((file) => existsSync(file))
+  const deadline = Date.now() + 90_000
+
+  while (Date.now() < deadline) {
+    if (!existsSync(DIST_LOCK_DIR) && isComplete()) return
+    try {
+      mkdirSync(DIST_LOCK_DIR)
+    } catch (err: unknown) {
+      if ((err as NodeJS.ErrnoException)?.code !== 'EEXIST') throw err
+      try {
+        if (Date.now() - statSync(DIST_LOCK_DIR).mtimeMs > 120_000) {
+          rmSync(DIST_LOCK_DIR, { recursive: true, force: true })
+          continue
+        }
+      } catch {
+        // Lock was just released by the builder worker; loop and re-check.
+      }
+      sleep(50)
+      continue
+    }
+
+    try {
+      if (!isComplete()) {
+        execFileSync(TSUP, [], { cwd: CORE_DIR, encoding: 'utf8' })
+        execFileSync(TSUP, [], { cwd: REACT_DIR, encoding: 'utf8' })
+      }
+      return
+    } finally {
+      rmSync(DIST_LOCK_DIR, { recursive: true, force: true })
+    }
+  }
+
+  throw new Error('Timed out waiting for packages/{core,react}/dist build lock')
+}
 
 const tempDirs: string[] = []
 afterEach(() => {
@@ -27,13 +85,8 @@ afterEach(() => {
 
 describe('process-less runtime safety & production bundle DCE (#18, #22)', () => {
   beforeAll(() => {
-    if (!existsSync(CORE_DEV_DIST) || !existsSync(CORE_INTERNAL_DEV_DIST) || !existsSync(CORE_DEFAULT_DIST)) {
-      execFileSync(TSUP, [], { cwd: CORE_DIR, encoding: 'utf8' })
-    }
-    if (!existsSync(REACT_DEV_DIST) || !existsSync(REACT_DEFAULT_DIST)) {
-      execFileSync(TSUP, [], { cwd: REACT_DIR, encoding: 'utf8' })
-    }
-  }, 30_000)
+    ensureBuiltDist()
+  }, 90_000)
 
   it('runs createForm, effects, validation, and submit in a process-less VM without ReferenceError', async () => {
     // Platform neutral does NOT inject or define process.env.NODE_ENV (mirrors native browser ESM / Deno / Edge).
