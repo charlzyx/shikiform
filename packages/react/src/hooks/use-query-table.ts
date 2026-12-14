@@ -304,20 +304,27 @@ export function useQueryTable<TValues, TParams = TValues, TRow = unknown, TExtra
   const bump = useRef(0)
 
   const readParams = (): TParams => {
+    const paramPath = typeof options.params === 'string' && options.params ? normalizePath(options.params) : ''
+    if (paramPath) {
+      const sub = form.submitValueAt(paramPath)
+      if (rowsPath && (rowsPath.startsWith(paramPath + '.') || rowsPath.startsWith(paramPath + '['))) {
+        const rel = rowsPath[paramPath.length] === '.' ? rowsPath.slice(paramPath.length + 1) : rowsPath.slice(paramPath.length)
+        deletePath(sub, rel)
+      }
+      return sub as TParams
+    }
     const submitted = form.getSubmitValues() as TValues
     deletePath(submitted, selectedPath)
     if (mode === 'client') {
       deletePath(submitted, pagePath)
       deletePath(submitted, sizePath)
     }
-    const paramPath = typeof options.params === 'string' && options.params ? normalizePath(options.params) : ''
-    if (rowsPath && paramPath !== rowsPath) {
+    if (rowsPath) {
       deletePath(submitted, rowsPath)
     }
     if (typeof options.params === 'function') {
       return safeClone((options.params as (values: TValues) => TParams)(submitted))
     }
-    if (paramPath) return getAt(submitted, paramPath) as TParams
     return submitted as unknown as TParams
   }
   const page = Number(form.getValue(pagePath as never) ?? 1)

@@ -219,6 +219,8 @@ export class FormEngine<T = any, TSubmit = T> implements FormInstance<T, TSubmit
     return [...this.store.fields.keys()].filter(path => path && this.store.effective(path, 'omit'))
   }
 
+  submitValueAt(path = ''): unknown { return submitValueAt(this.store.values, this.store, path) }
+
   getSubmitValues(): TSubmit {
     return submitValueAt(this.store.values, this.store) as TSubmit
   }

@@ -358,6 +358,62 @@ describe('2. useQueryTable readParams() omit/rows filtering, submit() page/selec
       keys: ['filters', 'q'],
       filters: { keyword: 'alan' },
     })
+
+    // String params path ('params') that is ITSELF marked omit: true (computed reaction payload, e.g. /play/query)
+    // retains the requested root while still stripping own-omitted descendants ('params.secret')
+    type DerivedQueryValues = {
+      keyword: string
+      params: { keyword?: string; secret?: string }
+      list: Row[]
+      page: number
+      pageSize: number
+      selectedKeys: string[]
+    }
+    const seenDerived: unknown[] = []
+    const derivedEffects = defineEffects<DerivedQueryValues>(({ reaction }) => {
+      reaction((d) => {
+        const kw = d.keyword.$value.trim()
+        d.params.$value = kw ? { keyword: kw, secret: 'internal-token' } : { secret: 'internal-token' }
+      })
+    })
+    const derivedHook = renderHook(() =>
+      useQueryTable<DerivedQueryValues>()({
+        initialValues: {
+          keyword: '',
+          params: {},
+          list: [],
+          page: 1,
+          pageSize: 5,
+          selectedKeys: [],
+        },
+        effects: [derivedEffects],
+        fields: {
+          params: { omit: true },
+          'params.secret': { omit: true },
+        },
+        params: 'params',
+        rows: 'list',
+        request: async ({ params }) => {
+          seenDerived.push(structuredClone(params))
+          const all: Row[] = [
+            { id: '1', name: 'alpha-1' },
+            { id: '2', name: 'beta-2' },
+          ]
+          const filtered = all.filter((r) => !params.keyword || r.name.includes(params.keyword))
+          return { data: filtered, total: filtered.length }
+        },
+      }),
+    )
+    await waitFor(() => expect(derivedHook.result.current.data).toHaveLength(2))
+    expect(seenDerived[0]).toEqual({})
+    expect(derivedHook.result.current.form.getSubmitValues()).not.toHaveProperty('params')
+
+    act(() => derivedHook.result.current.form.setValue('keyword', '  alpha  '))
+    await act(async () => {
+      await derivedHook.result.current.submit()
+    })
+    await waitFor(() => expect(derivedHook.result.current.data.map((r) => r.name)).toEqual(['alpha-1']))
+    expect(seenDerived[1]).toEqual({ keyword: 'alpha' })
   })
 
   it('resets page=1 and clears selectedKeys BEFORE readParams() in submit(), and syncs page=1 in reset()', async () => {
