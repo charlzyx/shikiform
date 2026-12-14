@@ -9,12 +9,45 @@ import { ShikiUsageError, showDraftPath } from '../errors'
 import { arrayIndex } from '../shared/dense-array'
 import { deepEqual } from '../shared/equal'
 import { hasOwn } from '../shared/has-own'
-import { appendValueKey, getAt, joinPath, parentPath, setAt } from '../shared/path'
+import { appendValueKey, getAt, joinPath, parentPath, pathSegments, selfAndAncestors, setAt } from '../shared/path'
 import { shownErrors, type FieldModel } from '../state/field-model'
 import type { FieldStore } from '../state/field-store'
 import type { Notifier } from '../state/notifier'
 import type { FormOptions } from '../types-effects'
 import type { Validator } from '../validation/validator'
+
+export function splitLeaf(path: string): [parent: string, key: string] {
+  if (!path) return ['', '']
+  if (!path.includes('[')) {
+    const i = path.lastIndexOf('.')
+    return i < 0 ? ['', path] : [path.slice(0, i), path.slice(i + 1)]
+  }
+  const segs = pathSegments(path)
+  if (!segs.length) return ['', '']
+  const key = segs.pop()!
+  return [segs.reduce((acc, s) => (s === '' ? acc + '[""]' : appendValueKey(acc, s)), ''), key]
+}
+
+export function safeParent(path: string): string | null {
+  if (!path) return null
+  if (!path.includes('[')) return parentPath(path)
+  return splitLeaf(path)[0] || null
+}
+
+export function safeAncestors(path: string): string[] {
+  if (!path.includes('[')) return selfAndAncestors(path)
+  const out: string[] = []
+  for (let cur: string | null = path; cur; cur = safeParent(cur)) out.push(cur)
+  return (out.push(''), out)
+}
+
+export function isDescendantPath(child: string, anc: string): boolean {
+  return Boolean(child) && child !== anc && (!anc || child.startsWith(anc + '.') || child.startsWith(anc + '['))
+}
+
+export function isAtOrUnderPath(target: string, anc: string): boolean {
+  return !anc || target === anc || target.startsWith(anc + '.') || target.startsWith(anc + '[')
+}
 
 /** Synchronous options for `EnumSource.from(staticArray)` or a warm-cached `EnumSource.with(params)`. */
 export function syncEnumOptions(binding: EnumBinding): EnumOption[] | undefined {
@@ -33,9 +66,8 @@ export interface ValueChange {
 }
 
 export function newValue(path: string, value: unknown, before: unknown): ValueChange | undefined {
-  const parent = parentPath(path) ?? ''
+  const [parent, key] = splitLeaf(path)
   const owner = getAt(before, parent)
-  const key = path.slice(parent ? parent.length + 1 : 0)
   const old = getAt(before, path)
   const missing = !!path && (owner == null || !hasOwn(owner, key))
   const createsOwnKey = missing && owner && typeof owner === 'object' && (!Array.isArray(owner) || arrayIndex(key) !== undefined)
@@ -121,13 +153,13 @@ export function collectChangedArrays(
 
 export function hasOwnAt(root: unknown, path: string): boolean {
   if (!path) return true
-  const parent = parentPath(path) ?? ''
+  const [parent, key] = splitLeaf(path)
   const owner = getAt(root, parent)
-  return owner != null && typeof owner === 'object' && hasOwn(owner, path.slice(parent ? parent.length + 1 : 0))
+  return owner != null && typeof owner === 'object' && hasOwn(owner, key)
 }
 
 export function parentExistsAt(root: unknown, path: string): boolean {
-  const parent = parentPath(path)
+  const parent = safeParent(path)
   if (!parent) return true
   const owner = getAt(root, parent)
   return owner != null && typeof owner === 'object'
@@ -159,7 +191,7 @@ export class ValueRecheckQueue {
     const changedArrays = new Set<string>()
     collectChangedArrays(old, value, path, changedArrays)
     for (const structPath of notifier.structureKeys()) {
-      if ((!path || structPath === path || structPath.startsWith(path + '.')) &&
+      if (isAtOrUnderPath(structPath, path) &&
           !Object.is(getAt(before, structPath), getAt(store.values, structPath))) {
         changedArrays.add(structPath)
       }
@@ -168,11 +200,10 @@ export class ValueRecheckQueue {
       scheduler.markDirtyRows(arrPath, 'all')
       scheduler.markStructure(arrPath, before, store.values)
     }
-    const prefix = path ? path + '.' : ''
     const errorCarrying: { field: FieldModel; err: boolean; warn: boolean }[] = []
     if (!path || store.parents.has(path)) {
       for (const [fp, f] of store.fields) {
-        if (!fp || fp === path || (path && !fp.startsWith(prefix))) continue
+        if (!isDescendantPath(fp, path)) continue
         const err = shownErrors(f).length > 0
         const warn = f.warnings.length > 0
         if (err || warn) errorCarrying.push({ field: f, err, warn })
@@ -181,7 +212,7 @@ export class ValueRecheckQueue {
     declarations.applyItemTemplates()
     for (const { field: f, err, warn } of errorCarrying) {
       if (store.get(f.path) === f) continue
-      for (let cur: string | null = f.path; cur; cur = parentPath(cur)) {
+      for (let cur: string | null = f.path; cur; cur = safeParent(cur)) {
         if (err) scheduler.markDirty(`${cur}:errors`)
         if (warn) scheduler.markDirty(`${cur}:warnings`)
       }
@@ -190,7 +221,7 @@ export class ValueRecheckQueue {
     }
     if (!path || store.parents.has(path)) {
       for (const [fp, f] of store.fields) {
-        if (!fp || fp === path || (path && !fp.startsWith(prefix))) continue
+        if (!isDescendantPath(fp, path)) continue
         this.note(f, before, external)
       }
     }
@@ -200,9 +231,8 @@ export class ValueRecheckQueue {
   pruneDisappeared(path: string): void {
     const { store, notifier } = this.deps
     if (path && !store.parents.has(path)) return
-    const prefix = path ? path + '.' : ''
     for (const fp of [...store.fields.keys()]) {
-      if (!fp || fp === path || (path && !fp.startsWith(prefix))) continue
+      if (!isDescendantPath(fp, path)) continue
       if (!hasOwnAt(store.values, fp)) {
         for (const pruned of store.pruneDropped(fp)) notifier.prunePath(pruned)
       }

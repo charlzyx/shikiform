@@ -19,7 +19,7 @@ import type { FormOptions } from '../types-effects'
 import { checkDraftRules, isEmpty, optionIncludes, type Rule } from '../validation/rules'
 import type { Validator } from '../validation/validator'
 import { prepareUiWrite, uiKeyOf, type FieldUi } from './field-ui'
-import { collectPatchEntries, newValue, sameJsxEnum, syncEnumOptions, ValueRecheckQueue, type ValueChange } from './write-helpers'
+import { collectPatchEntries, newValue, safeParent, sameJsxEnum, splitLeaf, syncEnumOptions, ValueRecheckQueue, type ValueChange } from './write-helpers'
 
 interface EnumLoad {
   binding: EnumBinding
@@ -135,7 +135,7 @@ export class StateWriter {
     const before = scheduler.writes.values(store.values)
     const after = deleteAt(before, path)
     if (before === after) return
-    this.deps.carryRowIdentity?.(parentPath(path) ?? '', before, after)
+    this.deps.carryRowIdentity?.(safeParent(path) ?? '', before, after)
     const op: WriteOp = { key: `${path}:value`, apply: () => this.applyDrop(path, { before, after }) }
     if (!scheduler.writes.stageValue(after, op)) this.enqueue(op, false)
   }
@@ -333,8 +333,7 @@ export class StateWriter {
         // A deep write can create several missing object/array entries in one operation.
         let child = parent
         while (child) {
-          const ancestor = parentPath(child) ?? ''
-          const seg = child.slice(ancestor ? ancestor.length + 1 : 0)
+          const [ancestor, seg] = splitLeaf(child)
           const container = getAt(before, ancestor)
           if (container != null && hasOwn(container, seg)) break
           noteCreated(ancestor, seg)
@@ -625,7 +624,7 @@ export class StateWriter {
 
   /** Remove one object key. Does not splice an array index and does not mark the parent computed. */
   private applyDrop(path: string, prepared: { before: unknown; after: unknown }): boolean {
-    const parent = parentPath(path) ?? ''
+    const parent = safeParent(path) ?? ''
     const { store, notifier, scheduler } = this.deps
     const before = store.values
     const after = prepared.before === before ? prepared.after : deleteAt(before, path)

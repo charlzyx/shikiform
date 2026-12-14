@@ -697,5 +697,96 @@ describe.each(['development', 'production'] as const)('swarm core-state-engine r
         }),
       ).toThrow(/watch\(\) received a value object instead of a handle or selector/)
     })
+
+    it('preserves live bracketed and empty-key field models across whole-object setValue instead of falsely pruning them', () => {
+      const engine = createEngine<any>({
+        initialValues: { '': 'v1', user: { 'a.b': 'v1' } },
+      })
+
+      engine.blur('[""]')
+      engine.blur('user["a.b"]')
+      expect(engine.binding('[""]').touched).toBe(true)
+      expect(engine.binding('user["a.b"]').touched).toBe(true)
+
+      engine.setValue('', { '': 'v2', user: { 'a.b': 'v2' } })
+      expect(engine.binding('[""]').touched).toBe(true)
+      expect(engine.binding('user["a.b"]').touched).toBe(true)
+      expect(engine.getValue('[""]')).toBe('v2')
+      expect(engine.getValue('user["a.b"]')).toBe('v2')
+    })
+
+    it('revalidates bracketed child fields and wakes bracketed reaction readers when replacing a parent object', async () => {
+      const seen: unknown[] = []
+      const form = createForm<any>({
+        initialValues: { user: { 'a.b': '' } },
+        fields: { 'user["a.b"]': { required: true } },
+        effects: [
+          defineEffects(({ reaction }) => {
+            reaction((d) => {
+              seen.push(d.user['a.b'].$value)
+            })
+          }),
+        ],
+      })
+
+      await expect(form.validate()).rejects.toMatchObject([{ path: 'user["a.b"]' }])
+      expect(form.canSubmit).toBe(false)
+
+      form.setValue('user', { 'a.b': 'fixed' })
+      await setImmediate()
+
+      expect(form.errors).toEqual([])
+      expect(form.canSubmit).toBe(true)
+      expect(seen).toEqual(['', 'fixed'])
+    })
+
+    it('clears touched and shown errors on bracketed children during scoped form.reset("user")', async () => {
+      const engine = createEngine<any>({
+        initialValues: { user: { 'a.b': '' }, other: 'keep' },
+        fields: { 'user["a.b"]': { required: true } },
+      })
+
+      engine.blur('user["a.b"]')
+      await expect(engine.validate('user["a.b"]')).rejects.toMatchObject([{ path: 'user["a.b"]' }])
+      expect(engine.binding('user["a.b"]').touched).toBe(true)
+      expect(engine.binding('user["a.b"]').errors.length).toBe(1)
+
+      engine.reset('user')
+      expect(engine.binding('user["a.b"]').touched).toBe(false)
+      expect(engine.binding('user["a.b"]').errors).toEqual([])
+      expect(engine.errors).toEqual([])
+    })
+
+    it('projects shifted row $errors including bracketed descendant fields in the same batch pass', () => {
+      const form = createForm<any>({
+        initialValues: {
+          rows: [{ 'a.b': 'ok' }, { 'a.b': 'bad' }],
+        },
+      })
+
+      form.setErrors({ 'rows.1["a.b"]': 'Row 1 bracket error' })
+      let projected: string[] = []
+      form.batch((d) => {
+        d.rows.$value.splice(0, 1)
+        projected = d.rows[0].$errors
+      })
+
+      expect(projected).toEqual(['Row 1 bracket error'])
+    })
+
+    it('decrements store.externalErrorCount to 0 when scoped form.reset(path) clears external errors', () => {
+      const engine = createEngine({
+        initialValues: { secret: 'init', keep: 'ok' },
+      })
+
+      engine.setErrors({ secret: 'Server error' })
+      expect((engine as any).store.externalErrorCount).toBe(1)
+      expect(engine.canSubmit).toBe(false)
+
+      engine.reset('secret')
+      expect((engine as any).store.externalErrorCount).toBe(0)
+      expect(engine.errors).toEqual([])
+      expect(engine.canSubmit).toBe(true)
+    })
   })
 })

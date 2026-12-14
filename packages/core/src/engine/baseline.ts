@@ -4,7 +4,7 @@ import { guardReactionAction, isWatchRunner, type Scheduler } from '../effects/s
 import { deepEqual, differsExcept } from '../shared/equal'
 import { arrayIndex } from '../shared/dense-array'
 import { hasOwn } from '../shared/has-own'
-import { deleteAt, getAt, joinPath, normalizePath, parentPath, selfAndAncestors, setAt } from '../shared/path'
+import { deleteAt, getAt, joinPath, normalizePath, setAt } from '../shared/path'
 import { resetRowIds } from '../shared/reset-row-paths'
 import type { FieldStore } from '../state/field-store'
 import type { Notifier } from '../state/notifier'
@@ -13,6 +13,7 @@ import { priorRowPath, reindexById } from '../structure/migrate'
 import type { TreeOps } from '../structure/trees'
 import type { FieldError, WriteOp } from '../types'
 import type { Validator } from '../validation/validator'
+import { isAtOrUnderPath, isDescendantPath, safeAncestors, safeParent, splitLeaf } from './write-helpers'
 
 /**
  * The initial-values baseline: derived `dirty` (#39) and the notifications when values or the baseline are
@@ -110,7 +111,7 @@ export class Baseline {
       let clearedErrors = false
       let clearedWarnings = false
       for (const field of store.fields.values()) {
-        if (field.path !== path && !field.path.startsWith(path + '.')) continue
+        if (!isAtOrUnderPath(field.path, path!)) continue
         if (field.errors.length || field.schemaErrors.length || field.externalErrors.length) {
           clearedErrors = true
           notifier.bumpDep(`${field.path}:errors`)
@@ -149,12 +150,12 @@ export class Baseline {
         if (model.validating) { scheduler.markDirty(`${from}:validating`); scheduler.markDirty(`${model.path}:validating`) }
       }
       if (clearedErrors) {
-        for (let cur: string | null = parent; cur; cur = parentPath(cur)) scheduler.markDirty(`${cur}:errors`)
+        for (let cur: string | null = parent; cur; cur = safeParent(cur)) scheduler.markDirty(`${cur}:errors`)
         scheduler.markDirty(':errors')
         notifier.bumpDep(':errors')
       }
       if (clearedWarnings) {
-        for (let cur: string | null = parent; cur; cur = parentPath(cur)) scheduler.markDirty(`${cur}:warnings`)
+        for (let cur: string | null = parent; cur; cur = safeParent(cur)) scheduler.markDirty(`${cur}:warnings`)
         scheduler.markDirty(':warnings')
         notifier.bumpDep(':warnings')
       }
@@ -168,7 +169,7 @@ export class Baseline {
       }
       this.notifyValueReaders(parent, true)
       for (const listenerPath of notifier.pathListenerKeys()) {
-        if (!parent || listenerPath === parent || listenerPath.startsWith(parent + '.')) notifier.bumpPath(listenerPath)
+        if (isAtOrUnderPath(listenerPath, parent)) notifier.bumpPath(listenerPath)
       }
       scheduler.enqueueFromDirty()
       declarations.applyItemTemplates()
@@ -191,7 +192,7 @@ export class Baseline {
     let clearedErrors = false
     let clearedWarnings = false
     for (const field of store.fields.values()) {
-      if (path && field.path !== path && !field.path.startsWith(path + '.')) continue
+      if (path && !isAtOrUnderPath(field.path, path)) continue
       if (field.errors.length || field.schemaErrors.length || field.externalErrors.length) {
         clearedErrors = true
         notifier.bumpDep(`${field.path}:errors`)
@@ -205,7 +206,7 @@ export class Baseline {
       if (field.validating) notifier.bumpDep(`${field.path}:validating`)
       field.errors = []
       field.schemaErrors = []
-      field.externalErrors = []
+      if (field.externalErrors.length) store.setExternalErrors(field, [])
       field.warnings = []
       field.touched = false
       field.edited = false
@@ -377,16 +378,15 @@ export class Baseline {
     const source = project ? project(path) : path
     if (!source || !this.store.parents.has(source)) return !deepEqual(current, initial)
     if (source === path) return differsExcept(current, initial, path, this.getSkipIndex().paths)
-    const prefix = source + '.'
     const remapped = this.getSkipIndex().paths
-      .filter((p) => p.startsWith(prefix))
+      .filter((p) => isDescendantPath(p, source))
       .map((p) => path + p.slice(source.length))
     return differsExcept(current, initial, path, remapped)
   }
 
   /** Some ancestor's own `omit` is set. This node's own `omit` does not count. */
   private inheritedOmit(path: string, project?: (at: string) => string | undefined): boolean {
-    const chain = selfAndAncestors(path)
+    const chain = safeAncestors(path)
     for (let i = 1; i < chain.length; i++) {
       const at = project ? project(chain[i]!) : chain[i]!
       if (at !== undefined && this.store.own(at, 'omit') === true) return true
@@ -409,7 +409,7 @@ export class Baseline {
    */
   notifyValueReaders(path: string, reset = false): void {
     const { notifier, scheduler } = this
-    const related = (depPath: string) => !path || !depPath || depPath === path || depPath.startsWith(path + '.') || path.startsWith(depPath + '.')
+    const related = (depPath: string) => isAtOrUnderPath(depPath, path) || isAtOrUnderPath(path, depPath)
     const states = reset ? RESET_DEP_STATES : BASELINE_DEP_STATES
     for (const dep of [...notifier.depListenerKeys()]) {
       const at = dep.lastIndexOf(':')
@@ -440,8 +440,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 /** Restore `path` from `initial`; delete keys absent in `initial` so `dirty` clears instead of leaving `undefined`. */
 function restoreAt(current: unknown, initial: unknown, path: string | undefined): unknown {
   if (!path) return copyData(initial)
-  const parent = parentPath(path) ?? ''
-  const key = path.slice(parent ? parent.length + 1 : 0)
+  const [parent, key] = splitLeaf(path)
   const owner = parent ? getAt(initial, parent) : initial
   if (owner != null && typeof owner === 'object' && hasOwn(owner, key)) {
     return setAt(current, path, copyData((owner as Record<string, unknown>)[key]))
@@ -458,8 +457,7 @@ function detectSplicedElement(before: unknown, after: unknown, path: string): {
   newIds: Map<string, string>
   dirty: Set<number>
 } | undefined {
-  const parent = parentPath(path) ?? ''
-  const key = path.slice(parent ? parent.length + 1 : 0)
+  const [parent, key] = splitLeaf(path)
   const index = arrayIndex(key)
   if (index === undefined) return undefined
   const beforeArr = getAt(before, parent)

@@ -1,8 +1,14 @@
 import { copyData } from '../draft/plain-clone'
 import type { EnumOption } from '../enum/enum-source'
-import { getAt, parentPath } from '../shared/path'
+import { appendValueKey, getAt, parentPath, pathSegments } from '../shared/path'
 import { acceptsValidation as pathAcceptsValidation, effectiveFlag, FLAG_NAMES, ownFlag, type FlagName } from './flags'
 import { createFieldModel, type FieldModel } from './field-model'
+
+function safeParent(path: string): string | null {
+  if (!path || !path.includes('[')) return parentPath(path)
+  const segs = pathSegments(path)
+  return segs.length <= 1 ? null : segs.slice(0, -1).reduce((a, s) => (s === '' ? a + '[""]' : appendValueKey(a, s)), '')
+}
 
 /** Compare the values accepted by optionIncludes. An absent list imposes no restriction. */
 function sameEnumMembership(before: EnumOption[] | undefined, after: EnumOption[] | undefined): boolean {
@@ -59,8 +65,8 @@ export class FieldStore<T = any> {
         const vacated = [...oldIds.values()].filter((p) => !live.has(p))
         if (vacated.length) {
           for (const model of result.dropped) {
-            for (let cur = parentPath(model.path); cur; cur = parentPath(cur)) {
-              if (vacated.some((v) => cur === v || cur!.startsWith(v + '.'))) this.parents.delete(cur)
+            for (let cur = safeParent(model.path); cur; cur = safeParent(cur)) {
+              if (vacated.some((v) => cur === v || cur!.startsWith(v + '.') || cur!.startsWith(v + '['))) this.parents.delete(cur)
               else break
             }
           }
@@ -120,7 +126,7 @@ export class FieldStore<T = any> {
 
   /** Record all ancestor paths of `path` so parent-level flag/replacement/dirty checks visit it. */
   recordParents(path: string): void {
-    for (let cursor = parentPath(path); cursor; cursor = parentPath(cursor)) {
+    for (let cursor = safeParent(path); cursor; cursor = safeParent(cursor)) {
       this.parents.add(cursor)
     }
   }
@@ -166,7 +172,7 @@ export class FieldStore<T = any> {
 
   /** Paths equal to `path` or below it. */
   isUnder(fieldPath: string, path: string): boolean {
-    return fieldPath === path || fieldPath.startsWith(path + '.')
+    return !path || fieldPath === path || fieldPath.startsWith(path + '.') || fieldPath.startsWith(path + '[')
   }
 
   /**
@@ -190,10 +196,11 @@ export class FieldStore<T = any> {
       if (keptSelf) this.recordParents(path)
       return pruned
     }
-    const prefix = path + '.'
+    const dot = path + '.'
+    const bracket = path + '['
     const kept: string[] = []
     for (const [fieldPath, field] of [...this.fields]) {
-      if (!fieldPath.startsWith(prefix)) continue
+      if (!fieldPath.startsWith(dot) && !fieldPath.startsWith(bracket)) continue
       if (isPrunableField(field)) {
         this.fields.delete(fieldPath)
         pruned.push(fieldPath)
@@ -202,7 +209,7 @@ export class FieldStore<T = any> {
       }
     }
     for (const p of [...this.parents]) {
-      if (p === path || p.startsWith(prefix)) this.parents.delete(p)
+      if (p === path || p.startsWith(dot) || p.startsWith(bracket)) this.parents.delete(p)
     }
     if (keptSelf) this.recordParents(path)
     for (const keptPath of kept) this.recordParents(keptPath)

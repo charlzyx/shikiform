@@ -41,7 +41,7 @@ import { FieldUi, uiKeyOf } from './field-ui'
 import { forkEngineOptions } from './fork'
 import { pathDomId, uiDomId } from './dom-id'
 import { UiNodes, type UiJsx, type UiKind, type UiNodeView } from './ui-nodes'
-import { createScopedDraftHost, installDevFormDollarGuards, syncEnumOptions } from './write-helpers'
+import { createScopedDraftHost, installDevFormDollarGuards, isAtOrUnderPath, syncEnumOptions } from './write-helpers'
 import { StateWriter } from './writes'
 
 /** Form engine. No React and no UI. Parts: see `design/ARCHITECTURE.md`. */
@@ -460,7 +460,7 @@ export class FormEngine<T = any, TSubmit = T> implements FormInstance<T, TSubmit
   takeEachDirty(root: string): EachDirty {
     const rows = new Map<string, Set<number> | 'all'>()
     for (const [path, dirty] of this.scheduler.dirtyRows) {
-      if (path === root || path.startsWith(`${root}.`)) {
+      if (isAtOrUnderPath(path, root)) {
         rows.set(path, dirty)
         this.scheduler.consumedDirtyRows.add(path)
       }
@@ -515,7 +515,7 @@ export class FormEngine<T = any, TSubmit = T> implements FormInstance<T, TSubmit
       if (source === undefined) return []
       const out: string[] = []
       for (const [fp, f] of store.fields) {
-        if (source && fp !== source && !fp.startsWith(source + '.')) continue
+        if (!isAtOrUnderPath(fp, source)) continue
         if (!store.acceptsValidation(fp)) continue
         out.push(...(kind === 'errors' ? shownErrors(f) : f.warnings))
       }

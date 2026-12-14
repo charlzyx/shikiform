@@ -19,7 +19,7 @@ import type { FieldStore } from '../state/field-store'
 import { effectiveFlag, emptyFlags, type FlagName } from '../state/flags'
 import type { TreeOps } from '../structure/trees'
 import { uiNestedWrite, type FieldUi } from './field-ui'
-import { syncEnumOptions } from './write-helpers'
+import { splitLeaf, syncEnumOptions } from './write-helpers'
 import type { StateWriter } from './writes'
 
 export interface EffectDraftDeps {
@@ -98,8 +98,8 @@ export class EffectDrafts {
     if (kind === 'mutate') {
       this.commitArray(path, value as unknown[])
     } else if (kind === 'delete') {
-      const parent = parentPath(path) ?? ''
-      const index = arrayIndex(path.slice(parent ? parent.length + 1 : 0))
+      const [parent, key] = splitLeaf(path)
+      const index = arrayIndex(key)
       const parentValue = this.peekValue(parent)
       if (Array.isArray(parentValue) && index !== undefined) {
         const next = parentValue.slice()

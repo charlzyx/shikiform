@@ -1,7 +1,7 @@
 import type { DraftScope } from '../draft/host'
 import { ShikiConflictError, ShikiCycleError, ShikiUsageError, showDraftPath, showStateKey } from '../errors'
 import { deepEqual } from '../shared/equal'
-import { getAt, parentPath, selfAndAncestors } from '../shared/path'
+import { appendValueKey, getAt, parentPath, pathSegments, selfAndAncestors } from '../shared/path'
 import type { Notifier } from '../state/notifier'
 import type { Pos } from '../shared/tree-ops'
 import type { TrackedRow, WriteOp } from '../types'
@@ -37,13 +37,7 @@ export interface RunOptions { id: string; deps: boolean; writes: boolean; pos?: 
  * `$value` / `$enum` / `$rules` are absent: those reads project this pass's pending writes, like UI state.
  * Flags do not, so a second read still sees the old value.
  */
-const WRITTEN_STATE: Record<string, string> = {
-  $visible: 'visible',
-  $disabled: 'disabled',
-  $readOnly: 'readOnly',
-  $omit: 'omit',
-  $required: 'required',
-}
+const WRITTEN_STATE: Record<string, string> = { $visible: 'visible', $disabled: 'disabled', $readOnly: 'readOnly', $omit: 'omit', $required: 'required' }
 
 const REACTION_PREFIX = /^(reaction|each):/
 
@@ -52,6 +46,18 @@ export function isReactionId(id: string): boolean { return REACTION_PREFIX.test(
 
 /** Ids of watch effect runners (`watch:N` and `watch-each:N#...`, not the `watch-each:N` reconciler). */
 export function isWatchRunner(id: string): boolean { return id.startsWith('watch:') || (id.startsWith('watch-each:') && id.includes('#')) }
+
+function parentOf(path: string): string | null {
+  if (!path || !path.includes('[')) return parentPath(path)
+  const segs = pathSegments(path)
+  return segs.length <= 1 ? null : segs.slice(0, -1).reduce((a, s) => (s === '' ? a + '[""]' : appendValueKey(a, s)), '')
+}
+function chainOf(path: string): string[] {
+  if (!path.includes('[')) return selfAndAncestors(path)
+  const out: string[] = []
+  for (let cur: string | null = path; cur; cur = parentOf(cur)) out.push(cur)
+  return (out.push(''), out)
+}
 
 /**
  * Dependency tracking and the reaction / watch run loop.
@@ -180,7 +186,7 @@ export class Scheduler {
 
   /** Record reads on `path`, every ancestor and the root (inherited flags: visible, disabled, readOnly, omit). */
   trackChain(path: string, state: string): void {
-    for (const cursor of selfAndAncestors(path)) this.track(cursor, state)
+    for (const cursor of chainOf(path)) this.track(cursor, state)
   }
 
   register(id: string, run: () => void, deps: Set<string>, row?: TrackedRow): void {
@@ -237,7 +243,7 @@ export class Scheduler {
     for (const [id, row] of this.trackedRows) {
       const from = row.path!
       let owner: string | null = from
-      while (owner && !idsByPath.has(owner)) owner = parentPath(owner)
+      while (owner && !idsByPath.has(owner)) owner = parentOf(owner)
       if (!owner) continue
       const destination = newIds.get(idsByPath.get(owner)!)
       const to = destination === undefined ? undefined : destination + from.slice(owner.length)
@@ -253,14 +259,14 @@ export class Scheduler {
       if (!row.rowDeps?.size) continue
       const moved = new Set<string>()
       for (const dep of row.rowDeps) {
-        if (dep.startsWith(from + ':') || dep.startsWith(from + '.') || dep.startsWith(from + '#')) {
+        if (dep.startsWith(from + ':') || dep.startsWith(from + '.') || dep.startsWith(from + '[') || dep.startsWith(from + '#')) {
           moved.add(to + dep.slice(from.length))
         } else {
           // An inherited flag read through the row also tracks its ancestors.
           const colon = dep.lastIndexOf(':')
           const path = dep.slice(0, colon)
-          if (!path || from.startsWith(path + '.')) {
-            for (const ancestor of selfAndAncestors(parentPath(to) ?? '')) moved.add(ancestor + dep.slice(colon))
+          if (!path || from.startsWith(path + '.') || from.startsWith(path + '[')) {
+            for (const ancestor of chainOf(parentOf(to) ?? '')) moved.add(ancestor + dep.slice(colon))
           } else moved.add(dep)
         }
       }
@@ -406,13 +412,13 @@ export class Scheduler {
   }, compareCommit = true): void {
     const changedInCommit = (key: string) => !compareCommit || this.changedInCommit(key)
     if (changedInCommit(path)) this.notifier.bumpPath(path)
-    for (const cursor of selfAndAncestors(path)) {
+    for (const cursor of chainOf(path)) {
       if (!replacement?.moved) this.collectRowValueReaders(cursor)
       if (changedInCommit(cursor)) this.markDirty(`${cursor}:value`)
       else if (this.valueCommit?.hasStructure && !replacement?.moved) {
         // A row edit can survive a move even if another row puts the old value back at this index.
         const dep = `${cursor}:value`
-        const rowMoved = changedInCommit(parentPath(cursor) ?? '')
+        const rowMoved = changedInCommit(parentOf(cursor) ?? '')
         if (!rowMoved) continue
         for (const id of this.depIndex.get(dep) ?? []) {
           if (!this.initializing && isWatchRunner(id) && this.trackedRows.get(id)?.rowDeps?.has(dep)) this.queue(id)
@@ -422,7 +428,7 @@ export class Scheduler {
     const changedParent = changedInCommit(path)
     if (!replacement || (!replacement.moved && !changedParent && !this.valueCommit?.hasStructure)) return
     const { before, after, fields = [], moved } = replacement
-    const descendant = (key: string) => key !== path && (!path || key.startsWith(path + '.'))
+    const descendant = (key: string) => key !== path && (!path || key.startsWith(path + '.') || key.startsWith(path + '['))
     const changed = (key: string) => !Object.is(getAt(before, key), getAt(after, key))
     const deps = new Set([...this.depKeys(), ...this.notifier.depListenerKeys()])
     for (const dep of deps) {
@@ -479,7 +485,7 @@ export class Scheduler {
     // A record selected inside a moved row now belongs to a different occupant.
     if (before !== undefined) {
       for (const [id, rec] of this.eachRecs) {
-        if ((path && !rec.path.startsWith(path + '.')) || rec.path === path) continue
+        if ((path && !rec.path.startsWith(path + '.') && !rec.path.startsWith(path + '[')) || rec.path === path) continue
         if (getAt(before, rec.path) === getAt(after, rec.path)) continue
         this.queue(id)
         if (this.depIndex.get(`${rec.path}:keys`)?.has(id)) {
@@ -489,7 +495,7 @@ export class Scheduler {
       for (const [dep, readers] of this.depIndex) {
         if (!dep.endsWith(':structure')) continue
         const root = dep.slice(0, -':structure'.length)
-        if ((path && !root.startsWith(path + '.')) || root === path) continue
+        if ((path && !root.startsWith(path + '.') && !root.startsWith(path + '[')) || root === path) continue
         if (getAt(before, root) === getAt(after, root)) continue
         for (const id of readers) {
           if (id.startsWith('watch-each:') && !isWatchRunner(id)) this.queue(id)
@@ -500,7 +506,7 @@ export class Scheduler {
     let cursor: string | null = path
     while (cursor) {
       this.dirtyDeps.add(`${cursor}:structure`)
-      cursor = parentPath(cursor)
+      cursor = parentOf(cursor)
     }
   }
 
