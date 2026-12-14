@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from '../compat/react-compat'
 import { snapshot } from '@shikiform/core'
-import { joinPath } from '@shikiform/core/internal'
+import { normalizePath } from '@shikiform/core/internal'
 import { useRequiredForm, useScope } from '../context'
+import { resolveName } from './resolve-name'
 import { useArrayAt, type ArrayKey } from './use-array'
 import { useFieldGroupRegistration } from '../field-group'
 
@@ -117,33 +118,72 @@ export interface ArrayTableApi<TRow = any> {
  * ```
  */
 export function useArrayTable<TRow = any>(name: string, options: UseArrayTableOptions<TRow> = {}): ArrayTableApi<TRow> {
-  const path = joinPath(useScope().path, name)
+  const form = useRequiredForm(`useArrayTable('${name}')`)
+  const path = resolveName(form, useScope(), name)
   useFieldGroupRegistration(path)
   return useArrayTableAt<TRow>(path, options)
 }
 
 /** {@link useArrayTable} for an absolute array path (internal: `ArrayTable` reads it from the surrounding `<ArrayField>`). */
-export function useArrayTableAt<TRow = any>(path: string, options: UseArrayTableOptions<TRow> = {}): ArrayTableApi<TRow> {
+export function useArrayTableAt<TRow = any>(rawPath: string, options: UseArrayTableOptions<TRow> = {}): ArrayTableApi<TRow> {
+  const path = normalizePath(rawPath)
   return useArrayTableOver<TRow>(path, useArrayAt(path, options.rowKey), options)
 }
 
 /** Internal: {@link useArrayTableAt} over an array subscription the caller already holds (`ArrayTable` also needs its `dragProps`). */
 export function useArrayTableOver<TRow = any>(
-  path: string,
+  rawPath: string,
   array: Pick<ReturnType<typeof useArrayAt>, 'keys'>,
   options: UseArrayTableOptions<TRow> = {},
 ): ArrayTableApi<TRow> {
+  const path = normalizePath(rawPath)
   const form = useRequiredForm(`useArrayTable('${path}') / <ArrayField component={[ArrayTable]}>`)
   const rows = array.keys
   const paging = options.pagination === false ? null : (options.pagination ?? {})
   const server = !!paging && paging.total !== undefined
-  const [local, setLocal] = useState({ page: paging?.current ?? 1, pageSize: Math.max(1, paging?.pageSize ?? 10) })
-  const rawPageSize = paging ? (server ? (paging.pageSize ?? local.pageSize) : local.pageSize) : Math.max(rows.length, 1)
+  const propCurrent = paging?.current
+  const propPageSize = paging?.pageSize
+  const [local, setLocal] = useState(() => ({
+    page: propCurrent ?? 1,
+    pageSize: Math.max(1, propPageSize ?? 10),
+    propCurrent,
+    propPageSize,
+  }))
+  const nextLocalPageSize =
+    propPageSize !== local.propPageSize ? Math.max(1, propPageSize ?? 10) : local.pageSize
+  const rawPageSize = paging ? (server ? (propPageSize ?? nextLocalPageSize) : nextLocalPageSize) : Math.max(rows.length, 1)
   const pageSize = Math.max(1, rawPageSize)
   const total = server ? paging!.total! : rows.length
   const pageCount = Math.max(1, Math.ceil(total / pageSize))
-  const rawPage = paging ? (server ? (paging.current ?? local.page) : local.page) : 1
-  const page = server ? rawPage : Math.min(Math.max(1, rawPage), pageCount)
+  const nextLocalPage =
+    propCurrent !== local.propCurrent
+      ? (propCurrent ?? 1)
+      : propPageSize !== local.propPageSize && nextLocalPageSize !== local.pageSize
+        ? (propCurrent ?? 1)
+        : local.page
+  const rawPage = paging ? (server ? (propCurrent ?? nextLocalPage) : nextLocalPage) : 1
+  const page = server ? Math.max(1, rawPage) : Math.min(Math.max(1, rawPage), pageCount)
+  const syncedLocalPage = paging && !server ? page : nextLocalPage
+  useEffect(() => {
+    if (
+      local.page !== syncedLocalPage ||
+      local.pageSize !== nextLocalPageSize ||
+      local.propCurrent !== propCurrent ||
+      local.propPageSize !== propPageSize
+    ) {
+      setLocal({
+        page: syncedLocalPage,
+        pageSize: nextLocalPageSize,
+        propCurrent,
+        propPageSize,
+      })
+    }
+  }, [local.page, local.pageSize, local.propCurrent, local.propPageSize, syncedLocalPage, nextLocalPageSize, propCurrent, propPageSize])
+
+  const pageRef = useRef(page)
+  pageRef.current = page
+  const pageSizeRef = useRef(pageSize)
+  pageSizeRef.current = pageSize
   const start = paging && !server ? (page - 1) * pageSize : 0
   const slice = paging && !server ? rows.slice(start, start + pageSize) : rows
   const offset = server ? (page - 1) * pageSize : 0
@@ -174,6 +214,7 @@ export function useArrayTableOver<TRow = any>(
   }, [])
   const [expandedKeys, setExpandedKeys] = useState<string[]>([])
   const [removing, setRemoving] = useState<string[]>([])
+  const removingCounts = useRef(new Map<string, number>())
   const mountedRef = useRef(true)
   useEffect(() => {
     mountedRef.current = true
@@ -195,14 +236,32 @@ export function useArrayTableOver<TRow = any>(
     // pageRows is derived from the signature + structure; re-run when either changes.
   }, [pageSignature, pageKeys.join('|')])
 
+  const allKeysSig = rows.map((row) => `${row.key.length}:${row.key}`).join('')
+  useEffect(() => {
+    const valid = new Set(rows.map((row) => row.key))
+    if (!optionsRef.current.preserveSelection && selectedRef.current.length) {
+      const next = selectedRef.current.filter((key) => valid.has(key))
+      if (next.length !== selectedRef.current.length) setSelectedKeys(next)
+    }
+    if (!optionsRef.current.defaultExpandAll) {
+      setExpandedKeys((prev) => {
+        if (!prev.length) return prev
+        const next = prev.filter((key) => valid.has(key))
+        return next.length === prev.length ? prev : next
+      })
+    }
+  }, [allKeysSig, setSelectedKeys])
 
-  const keyAt = (index: number) => rows[index]?.key
+  const liveKeys = () => form.structureKeys(path, optionsRef.current.rowKey)
   // Latest implementations; the public actions below are created once (design/API-CONVENTIONS.md §1).
   const impl = {
     setPage: (nextPage: number, nextSize?: number) => {
-      const size = nextSize ?? pageSize
-      const target = size !== pageSize ? 1 : nextPage
-      setLocal({ page: target, pageSize: size })
+      const currentSize = pageSizeRef.current
+      const size = Math.max(1, nextSize ?? currentSize)
+      const target = size !== currentSize ? 1 : nextPage
+      pageSizeRef.current = size
+      pageRef.current = target
+      setLocal((prev) => ({ ...prev, page: target, pageSize: size }))
       optionsRef.current.pagination && optionsRef.current.pagination.onChange?.(target, size)
     },
     toggleSelected: (key: string) =>
@@ -213,27 +272,37 @@ export function useArrayTableOver<TRow = any>(
     clearSelection: () => setSelectedKeys([]),
     selectedRecords: () => {
       const keys = selectedRef.current
-      return form.structureKeys(path, optionsRef.current.rowKey).filter((row) => keys.includes(row.key)).map((row) => record(row.index))
+      return liveKeys().filter((row) => keys.includes(row.key)).map((row) => record(row.index))
     },
     toggleExpanded: (key: string) =>
       setExpandedKeys((prev) => (prev.includes(key) ? prev.filter((item) => item !== key) : [...prev, key])),
     remove: async (index: number) => {
-      const key = keyAt(index)
+      const key = liveKeys()[index]?.key
       if (key === undefined) return false
       const hook = optionsRef.current.onRemove
       if (hook) {
-        setRemoving((prev) => (prev.includes(key) ? prev : [...prev, key]))
+        const prevCount = removingCounts.current.get(key) ?? 0
+        removingCounts.current.set(key, prevCount + 1)
+        if (prevCount === 0) {
+          setRemoving((prev) => (prev.includes(key) ? prev : [...prev, key]))
+        }
         try {
           await hook(index, record(index))
         } catch {
           return false
         } finally {
-          if (mountedRef.current) setRemoving((prev) => prev.filter((item) => item !== key))
+          const nextCount = (removingCounts.current.get(key) ?? 1) - 1
+          if (nextCount <= 0) {
+            removingCounts.current.delete(key)
+            if (mountedRef.current) setRemoving((prev) => prev.filter((item) => item !== key))
+          } else {
+            removingCounts.current.set(key, nextCount)
+          }
         }
         if (!mountedRef.current) return false
       }
       // The row may have moved while onRemove ran: remove it by key, not by the stale index.
-      const now = form.structureKeys(path, optionsRef.current.rowKey).find((row) => row.key === key)
+      const now = liveKeys().find((row) => row.key === key)
       if (!now) return false
       form.removeArray(path as never, now.index)
       setSelectedKeys((prev) => prev.filter((item) => item !== key))
@@ -249,8 +318,9 @@ export function useArrayTableOver<TRow = any>(
       }
       form.pushArray(path as never, row as never)
       if (addOptions?.jump === false || !paging || server) return
-      const count = form.structureKeys(path, optionsRef.current.rowKey).length
-      latest.current.setPage(Math.max(1, Math.ceil(count / pageSize)), pageSize)
+      const count = liveKeys().length
+      const currentSize = pageSizeRef.current
+      latest.current.setPage(Math.max(1, Math.ceil(count / currentSize)), currentSize)
     },
     copy: (index: number, transform?: (copy: TRow, source: TRow) => TRow) => {
       const source = record(index)
@@ -265,10 +335,10 @@ export function useArrayTableOver<TRow = any>(
       form.insertArray(path as never, index + 1, next as never)
     },
     moveUp: (index: number) => {
-      if (index > 0) form.moveArray(path as never, index, index - 1)
+      if (index > 0 && index < liveKeys().length) form.moveArray(path as never, index, index - 1)
     },
     moveDown: (index: number) => {
-      if (index < rows.length - 1) form.moveArray(path as never, index, index + 1)
+      if (index >= 0 && index < liveKeys().length - 1) form.moveArray(path as never, index, index + 1)
     },
     move: (from: number, to: number) => form.moveArray(path as never, from, to),
   }

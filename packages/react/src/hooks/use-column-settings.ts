@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from '../compat/react-compat'
+import { useCallback, useEffect, useMemo, useRef, useState } from '../compat/react-compat'
 
 /** What {@link useColumnSettings} needs to know about a column. */
 export interface ColumnSettingInput {
@@ -69,22 +69,52 @@ export interface ColumnDragProps {
  * Columns added later are appended; removed columns drop out.
  */
 export function useColumnSettings(columns: readonly ColumnSettingInput[]): ColumnSettingsApi {
-  const initial = useRef(columns)
-  const [state, setState] = useState(() => ({ order: columns.map((column) => column.key), hidden: hiddenOf(columns), widths: {} as Record<string, number>, density: 'standard' as TableDensity }))
+  const columnsRef = useRef(columns)
+  columnsRef.current = columns
+  const [state, setState] = useState(() => ({
+    order: columns.map((column) => column.key),
+    hidden: hiddenOf(columns),
+    seen: columns.map((column) => column.key),
+    widths: {} as Record<string, number>,
+    density: 'standard' as TableDensity,
+  }))
   const known = columns.map((column) => column.key)
   const knownRef = useRef(known)
   knownRef.current = known
   const order = mergeOrder(state.order, known)
+  const effectiveHidden = mergeHidden(state.hidden, state.seen, columns)
+  const unseenSig = columns
+    .filter((col) => !state.seen.includes(col.key))
+    .map((col) => `${col.key.length}:${col.key}:${col.hidden ? 1 : 0}`)
+    .join('')
+  useEffect(() => {
+    if (!unseenSig) return
+    setState((prev) => {
+      const current = columnsRef.current
+      const nextSeen = mergeSeen(prev.seen, current)
+      if (nextSeen.length === prev.seen.length) return prev
+      const nextHidden = mergeHidden(prev.hidden, prev.seen, current)
+      return { ...prev, seen: nextSeen, hidden: nextHidden }
+    })
+  }, [unseenSig])
   const byKey = new Map(columns.map((column) => [column.key, column]))
   const items: ColumnSetting[] = order.map((key) => ({
     key,
     title: byKey.get(key)?.title,
-    show: !state.hidden.includes(key),
+    show: !effectiveHidden.includes(key),
     width: state.widths[key] ?? byKey.get(key)?.width,
   }))
   const toggle = useCallback(
     (key: string) =>
-      setState((prev) => ({ ...prev, hidden: prev.hidden.includes(key) ? prev.hidden.filter((item) => item !== key) : [...prev.hidden, key] })),
+      setState((prev) => {
+        const current = columnsRef.current
+        const baseHidden = mergeHidden(prev.hidden, prev.seen, current)
+        const nextSeen = mergeSeen(prev.seen, current)
+        const nextHidden = baseHidden.includes(key)
+          ? baseHidden.filter((item) => item !== key)
+          : [...baseHidden, key]
+        return { ...prev, seen: nextSeen, hidden: nextHidden }
+      }),
     [],
   )
   const move = useCallback(
@@ -147,10 +177,16 @@ export function useColumnSettings(columns: readonly ColumnSettingInput[]): Colum
       setDrag({ from: null, over: null })
     },
   })
-  const reset = useCallback(
-    () => setState({ order: initial.current.map((column) => column.key), hidden: hiddenOf(initial.current), widths: {}, density: 'standard' }),
-    [],
-  )
+  const reset = useCallback(() => {
+    const current = columnsRef.current
+    setState({
+      order: current.map((column) => column.key),
+      hidden: hiddenOf(current),
+      seen: current.map((column) => column.key),
+      widths: {},
+      density: 'standard',
+    })
+  }, [])
   const visibleKeys = useMemo(
     () => items.filter((item) => item.show).map((item) => item.key),
     [JSON.stringify(items.map(({ key, show }) => [key, show]))],
@@ -164,4 +200,20 @@ function mergeOrder(order: readonly string[], known: readonly string[]): string[
 
 function hiddenOf(columns: readonly ColumnSettingInput[]): string[] {
   return columns.filter((column) => column.hidden).map((column) => column.key)
+}
+
+function mergeHidden(
+  hidden: readonly string[],
+  seen: readonly string[],
+  columns: readonly ColumnSettingInput[],
+): string[] {
+  const addedHidden = columns
+    .filter((column) => column.hidden && !seen.includes(column.key) && !hidden.includes(column.key))
+    .map((column) => column.key)
+  return addedHidden.length ? [...hidden, ...addedHidden] : [...hidden]
+}
+
+function mergeSeen(seen: readonly string[], columns: readonly ColumnSettingInput[]): string[] {
+  const added = columns.map((column) => column.key).filter((key) => !seen.includes(key))
+  return added.length ? [...seen, ...added] : [...seen]
 }

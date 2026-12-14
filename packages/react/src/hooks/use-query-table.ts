@@ -1,4 +1,4 @@
-import { engineOf, getAt, setAt } from '@shikiform/core/internal'
+import { engineOf, getAt, normalizePath, setAt } from '@shikiform/core/internal'
 import type { EffectDef, FieldPath, FormInstance, FormOptions, PathValue } from '@shikiform/core/internal'
 import { safeClone, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from '../compat/react-compat'
 import { useForm } from './use-form'
@@ -210,9 +210,10 @@ export function useQueryTable<TValues, TParams = TValues, TRow = unknown, TExtra
     return (next: UseQueryTableOptions<any, any, any, any>) => call(next)
   }
   const mode = options.mode ?? 'server'
-  const pagePath = String(options.page ?? 'page')
-  const sizePath = String(options.pageSize ?? 'pageSize')
-  const selectedPath = String(options.selectedKeys ?? 'selectedKeys')
+  const pagePath = normalizePath(String(options.page ?? 'page'))
+  const sizePath = normalizePath(String(options.pageSize ?? 'pageSize'))
+  const selectedPath = normalizePath(String(options.selectedKeys ?? 'selectedKeys'))
+  const rowsPath = options.rows ? normalizePath(String(options.rows)) : ''
   const sizeDefault = options.defaultPageSize ?? 10
 
   // Always one useForm, including when `form` is passed (`undefined` is an empty form, same hooks as `{}`).
@@ -303,9 +304,21 @@ export function useQueryTable<TValues, TParams = TValues, TRow = unknown, TExtra
   const bump = useRef(0)
 
   const readParams = (): TParams => {
-    if (typeof options.params === 'function') return (options.params as (values: TValues) => TParams)(form.values)
-    if (typeof options.params === 'string' && options.params) return form.getValue(options.params as never) as TParams
-    return form.values as unknown as TParams
+    const submitted = form.getSubmitValues() as TValues
+    deletePath(submitted, selectedPath)
+    if (mode === 'client') {
+      deletePath(submitted, pagePath)
+      deletePath(submitted, sizePath)
+    }
+    const paramPath = typeof options.params === 'string' && options.params ? normalizePath(options.params) : ''
+    if (rowsPath && paramPath !== rowsPath) {
+      deletePath(submitted, rowsPath)
+    }
+    if (typeof options.params === 'function') {
+      return safeClone((options.params as (values: TValues) => TParams)(submitted))
+    }
+    if (paramPath) return getAt(submitted, paramPath) as TParams
+    return submitted as unknown as TParams
   }
   const page = Number(form.getValue(pagePath as never) ?? 1)
   const pageSize = Number(form.getValue(sizePath as never) ?? sizeDefault)
@@ -338,7 +351,6 @@ export function useQueryTable<TValues, TParams = TValues, TRow = unknown, TExtra
   }, [mode])
 
   const full = queried.data?.data ?? []
-  const rowsPath = options.rows ? String(options.rows) : ''
   useEffect(() => {
     if (!rowsPath || !queried.data) return
     const pageRows = mode === 'client'
@@ -400,10 +412,10 @@ export function useQueryTable<TValues, TParams = TValues, TRow = unknown, TExtra
         }
         if (!mountedRef.current) return
       }
-      const params = readParams()
       const currentSize = sizeRef.current
       form.setValue(pagePath as never, 1 as never)
       form.setValue(selectedPath as never, [] as never)
+      const params = readParams()
       publish(1, currentSize, params, 'filters', true)
     },
     reset: () => {
@@ -412,7 +424,7 @@ export function useQueryTable<TValues, TParams = TValues, TRow = unknown, TExtra
       setSortState([])
       setFilterState({})
       form.reset()
-      if (form.getValue(pagePath as never) == null) form.setValue(pagePath as never, 1 as never)
+      form.setValue(pagePath as never, 1 as never)
       form.setValue(selectedPath as never, [] as never)
       const nextSize = Number(form.getValue(sizePath as never) ?? sizeDefault)
       publish(1, nextSize, readParams(), 'filters', true)
@@ -498,20 +510,23 @@ export function normalizeFilters(filters: Record<string, unknown> | null | undef
 
 /** Built-in runner. Keeps the previous `data` while `isFetching` is true. */
 export function useBuiltinQuery<TRow, TExtra = unknown>(args: QueryHookArgs<TRow, TExtra>): QueryHookResult<TRow, TExtra> {
-  const [state, setState] = useState<QueryHookResult<TRow, TExtra>>({
+  const idle = args.queryKey[0] === 'idle'
+  const [state, setState] = useState<QueryHookResult<TRow, TExtra>>(() => ({
     data: undefined,
-    isFetching: false,
+    isFetching: !idle,
     isPlaceholderData: false,
-  })
+  }))
   const key = JSON.stringify(args.queryKey)
   const fnRef = useRef(args.queryFn)
   fnRef.current = args.queryFn
-  const idle = args.queryKey[0] === 'idle'
   useEffect(() => {
-    if (idle) return
+    if (idle) {
+      setState((prev) => (prev.isFetching || prev.isPlaceholderData ? { ...prev, isFetching: false, isPlaceholderData: false } : prev))
+      return
+    }
     const ac = new AbortController()
     let live = true
-    setState((prev) => ({ data: prev.data, isFetching: true, isPlaceholderData: prev.data != null }))
+    setState((prev) => (prev.isFetching && prev.isPlaceholderData === (prev.data != null) ? prev : { data: prev.data, isFetching: true, isPlaceholderData: prev.data != null }))
     fnRef.current({ signal: ac.signal }).then(
       (data) => {
         if (!live) return
@@ -528,6 +543,23 @@ export function useBuiltinQuery<TRow, TExtra = unknown>(args: QueryHookArgs<TRow
     }
   }, [key, idle])
   return state
+}
+
+function deletePath(target: unknown, path: string): void {
+  if (!path || !target || typeof target !== 'object') return
+  const parts = path.split('.')
+  let cur: any = target
+  for (let i = 0; i < parts.length - 1; i++) {
+    cur = cur?.[parts[i]!]
+    if (!cur || typeof cur !== 'object') return
+  }
+  const last = parts[parts.length - 1]!
+  if (Array.isArray(cur)) {
+    const idx = Number(last)
+    if (Number.isInteger(idx) && idx >= 0 && idx < cur.length) cur.splice(idx, 1)
+  } else {
+    delete cur[last]
+  }
 }
 
 function asKeys(value: unknown): string[] {

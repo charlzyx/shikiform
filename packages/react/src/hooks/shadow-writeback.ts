@@ -39,12 +39,24 @@ export function mergeShadowValues<T>(
     if (Array.isArray(submitted) && Array.isArray(raw)) {
       const rows = Array.isArray(source) ? source : []
       const byKey = new Map(rows.filter(isPlainObject).map(row => [host.rowIdentity(row), row]))
+      const keptRaw: Array<{ row: unknown; rawIndex: number }> = []
+      let outIdx = 0
+      for (let rawIndex = 0; rawIndex < raw.length; rawIndex++) {
+        if (!Object.prototype.hasOwnProperty.call(raw, rawIndex)) {
+          outIdx++
+          continue
+        }
+        if (omitted.has(prefix + rawIndex)) continue
+        keptRaw[outIdx++] = { row: raw[rawIndex], rawIndex }
+      }
       return submitted.map((item, index) => {
-        const row = raw[index]
-        if (!isPlainObject(row)) return merge(rows[index], item, row, prefix + index)
+        const entry = keptRaw[index]
+        const row = entry ? entry.row : raw[index]
+        const rawIndex = entry ? entry.rawIndex : index
+        if (!isPlainObject(row)) return merge(rows[rawIndex], item, row, prefix + rawIndex)
         const key = draft.rowIdentity(row)
         const previous = byKey.get(links?.get(key) ?? (row.id != null ? key : ''))
-        return merge(previous, item, row, prefix + index)
+        return merge(previous, item, row, prefix + rawIndex)
       })
     }
     if (!isPlainObject(submitted) || !isPlainObject(source)) return submitted

@@ -36,7 +36,8 @@ export interface LazyCascaderApi {
 
 interface CascaderRun {
   ready: Promise<void>
-  pending: Map<CascaderOption, Promise<void>>
+  pending: Map<string, { path: Array<string | number>; task: Promise<void> }>
+  activeTasks: number
 }
 
 /**
@@ -50,9 +51,19 @@ export function useLazyCascader(options: UseLazyCascaderOptions): LazyCascaderAp
   loadRef.current = options.load
   const tree = useRef<CascaderOption[]>([])
   const active = useRef<CascaderRun | null>(null)
+  const mountedRef = useRef(true)
   const [version, setVersion] = useState(0)
   const [loading, setLoading] = useState(false)
-  const bump = () => setVersion((v) => v + 1)
+  const bump = () => {
+    if (mountedRef.current) setVersion((v) => v + 1)
+  }
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
 
   const loadChildren = useCallback(async (path: Array<string | number>) => {
     const run = active.current
@@ -62,28 +73,38 @@ export function useLazyCascader(options: UseLazyCascaderOptions): LazyCascaderAp
 
     const node = find(tree.current, path)
     if (!node || node.isLeaf || node.children) return
-    const existing = run.pending.get(node)
-    if (existing) return existing
+    const key = serializePath(path)
+    const existing = run.pending.get(key)
+    if (existing) return existing.task
 
-    node.loading = true
-    tree.current = [...tree.current]
+    const targetPath = [...path]
+    tree.current = updateNode(tree.current, targetPath, (n) => ({ ...n, loading: true }))
     bump()
+    let loadedChildren: CascaderOption[] | undefined
     const task = Promise.resolve()
       .then(async () => {
         if (active.current !== run) return
-        const children = await loadRef.current(path)
+        const children = await loadRef.current(targetPath)
         if (active.current !== run) return
-        node.children = children.map(clone)
-        if (!children.length) node.isLeaf = true
+        loadedChildren = children.map(clone)
       })
       .finally(() => {
         if (active.current !== run) return
-        node.loading = false
-        run.pending.delete(node)
-        tree.current = [...tree.current]
+        run.pending.delete(key)
+        tree.current = updateNode(tree.current, targetPath, (n) => {
+          if (loadedChildren !== undefined) {
+            return {
+              ...n,
+              loading: false,
+              children: loadedChildren,
+              ...(loadedChildren.length ? {} : { isLeaf: true }),
+            }
+          }
+          return { ...n, loading: false }
+        })
         bump()
       })
-    run.pending.set(node, task)
+    run.pending.set(key, { path: targetPath, task })
     return task
   }, [])
 
@@ -106,16 +127,21 @@ export function useLazyCascader(options: UseLazyCascaderOptions): LazyCascaderAp
 
   const pathsRef = useRef(options.paths)
   pathsRef.current = options.paths
+  const pathsKey = serializePaths(options.paths)
+  const lastEnsuredKeyRef = useRef('')
   const enabled = options.enabled !== false
   useEffect(() => {
     if (!enabled) {
+      lastEnsuredKeyRef.current = ''
       setLoading(false)
       return
     }
+    lastEnsuredKeyRef.current = pathsKey
     setLoading(true)
     const loadRoot = async () => loadRef.current([])
     const run: CascaderRun = {
       pending: new Map(),
+      activeTasks: 1,
       ready: loadRoot().then((root) => {
         if (active.current !== run) return
         tree.current = root.map(clone)
@@ -123,16 +149,54 @@ export function useLazyCascader(options: UseLazyCascaderOptions): LazyCascaderAp
       }),
     }
     active.current = run
-    const finish = () => { if (active.current === run) setLoading(false) }
+    const finish = () => {
+      run.activeTasks = Math.max(0, run.activeTasks - 1)
+      if (active.current === run && run.activeTasks === 0) setLoading(false)
+    }
     void run.ready
-      .then(() => (active.current === run && pathsRef.current?.length ? ensure(pathsRef.current) : undefined))
+      .then(() => {
+        if (active.current !== run) return undefined
+        const currentPaths = pathsRef.current
+        lastEnsuredKeyRef.current = serializePaths(currentPaths)
+        return currentPaths?.length ? ensure(currentPaths) : undefined
+      })
       .then(finish, finish)
     return () => {
       active.current = null
-      for (const node of run.pending.keys()) node.loading = false
-      run.pending.clear()
+      if (run.pending.size) {
+        let nextTree = tree.current
+        for (const { path: pendingPath } of run.pending.values()) {
+          nextTree = updateNode(nextTree, pendingPath, (n) => (n.loading ? { ...n, loading: false } : n))
+        }
+        run.pending.clear()
+        if (nextTree !== tree.current) {
+          tree.current = nextTree
+          bump()
+        }
+      }
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled])
+
+  useEffect(() => {
+    if (!enabled) {
+      lastEnsuredKeyRef.current = ''
+      return
+    }
+    if (pathsKey === lastEnsuredKeyRef.current) return
+    lastEnsuredKeyRef.current = pathsKey
+    const currentPaths = pathsRef.current
+    const run = active.current
+    if (!run || !currentPaths?.length) return
+    if (!needsEchoLoad(tree.current, currentPaths)) return
+    run.activeTasks += 1
+    setLoading(true)
+    const finish = () => {
+      run.activeTasks = Math.max(0, run.activeTasks - 1)
+      if (active.current === run && run.activeTasks === 0) setLoading(false)
+    }
+    void ensure(currentPaths).then(finish, finish)
+  }, [enabled, pathsKey, ensure])
 
   void version
   return {
@@ -144,7 +208,7 @@ export function useLazyCascader(options: UseLazyCascaderOptions): LazyCascaderAp
       const labels: string[] = []
       let level: CascaderOption[] | undefined = tree.current
       for (const value of path) {
-        const node: CascaderOption | undefined = level?.find((item) => item.value == value)
+        const node: CascaderOption | undefined = level?.find((item) => Object.is(item.value, value))
         if (!node) break
         labels.push(node.label)
         level = node.children
@@ -158,11 +222,60 @@ function find(tree: CascaderOption[], path: ReadonlyArray<string | number>): Cas
   let level: CascaderOption[] | undefined = tree
   let node: CascaderOption | undefined
   for (const value of path) {
-    node = level?.find((item) => item.value == value)
+    node = level?.find((item) => Object.is(item.value, value))
     if (!node) return undefined
     level = node.children
   }
   return node
+}
+
+function updateNode(
+  level: CascaderOption[],
+  path: ReadonlyArray<string | number>,
+  updater: (node: CascaderOption) => CascaderOption,
+  depth = 0,
+): CascaderOption[] {
+  if (depth >= path.length) return level
+  const target = path[depth]
+  let changed = false
+  const next = level.map((item) => {
+    if (!Object.is(item.value, target)) return item
+    if (depth === path.length - 1) {
+      const updated = updater(item)
+      if (updated !== item) changed = true
+      return updated
+    }
+    if (!item.children) return item
+    const nextChildren = updateNode(item.children, path, updater, depth + 1)
+    if (nextChildren === item.children) return item
+    changed = true
+    return { ...item, children: nextChildren }
+  })
+  return changed ? next : level
+}
+
+function needsEchoLoad(
+  tree: CascaderOption[],
+  paths: ReadonlyArray<ReadonlyArray<string | number>>,
+): boolean {
+  if (!tree.length) return true
+  for (const path of paths) {
+    for (let depth = 1; depth < path.length; depth++) {
+      const node = find(tree, path.slice(0, depth))
+      if (!node) break
+      if (!node.isLeaf && !node.children) return true
+    }
+  }
+  return false
+}
+
+function serializePath(path: ReadonlyArray<string | number>): string {
+  return JSON.stringify(path.map((v) => [typeof v, Object.is(v, -0) ? '-0' : v]))
+}
+
+function serializePaths(paths: ReadonlyArray<ReadonlyArray<string | number>> | undefined): string {
+  if (!paths?.length) return ''
+  return JSON.stringify(paths.map((p) => p.map((v) => [typeof v, Object.is(v, -0) ? '-0' : v])))
 }
 
 function clone(node: CascaderOption): CascaderOption {
@@ -211,14 +324,6 @@ export function useCascaderLabels(options: UseCascaderLabelsOptions): CascaderLa
   const needsTree = !!options.load && list.some((path) => path.some((item) => !labeled(item)))
   const paths = cascaderPaths(options.value, options.multiple)
   const tree = useLazyCascader({ load: options.load ?? (() => []), paths, enabled: needsTree })
-  const key = JSON.stringify(paths)
-  const seen = useRef(key)
-  useEffect(() => {
-    if (!needsTree || key === seen.current) return
-    seen.current = key
-    // A failed background echo leaves the raw codes visible, as it does on initial mount.
-    void tree.ensure(paths).catch(() => {})
-  })
   const labels = list.map((path, index) => {
     const loaded = needsTree ? tree.labelsOf(paths[index]!) : []
     return path.map((item, depth) => {

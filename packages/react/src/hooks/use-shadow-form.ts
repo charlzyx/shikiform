@@ -201,14 +201,15 @@ export function useShadowFormOver<TValues = Record<string, any>, TContext = unkn
     return draft
   }, [])
 
-  const [state, setState] = useState<{
+  type ShadowState = {
     form: FormInstance<TValues>
     visible: boolean
     loading: boolean
     submitting: boolean
     context: TContext | undefined
     target: WriteTarget | null
-  }>(() => ({
+  }
+  const [state, setState] = useState<ShadowState>(() => ({
     form: build(undefined, false, true),
     visible: false,
     loading: false,
@@ -217,7 +218,11 @@ export function useShadowFormOver<TValues = Record<string, any>, TContext = unkn
     target: null,
   }))
   const stateRef = useRef(state)
-  stateRef.current = state
+  const updateState = useCallback((updater: ShadowState | ((prev: ShadowState) => ShadowState)) => {
+    const next = typeof updater === 'function' ? updater(stateRef.current) : updater
+    stateRef.current = next
+    setState(next)
+  }, [])
   const activeFormRef = useRef(state.form)
   const replaceForm = useCallback((next: FormInstance<TValues>) => {
     if (activeFormRef.current !== next) {
@@ -225,11 +230,13 @@ export function useShadowFormOver<TValues = Record<string, any>, TContext = unkn
       activeFormRef.current = next
     }
   }, [])
+  const mountedRef = useRef(true)
   const seq = useRef(0)
   useEffect(() => {
+    mountedRef.current = true
     if (stateRef.current.visible) engineOf(activeFormRef.current).resumeEnumLoads()
     return () => {
-      seq.current++
+      mountedRef.current = false
       engineOf(activeFormRef.current).dispose()
     }
   }, [])
@@ -243,7 +250,7 @@ export function useShadowFormOver<TValues = Record<string, any>, TContext = unkn
     const prevContext = stateRef.current.context
     if (wasVisible || stateRef.current.loading || stateRef.current.submitting) {
       engineOf(activeFormRef.current).dispose()
-      setState((prev) => ({
+      updateState((prev) => ({
         ...prev,
         visible: false,
         loading: false,
@@ -253,16 +260,16 @@ export function useShadowFormOver<TValues = Record<string, any>, TContext = unkn
       }))
       if (wasVisible) optionsRef.current.onCancel?.(prevContext)
     }
-  }, [options.scopeKey])
+  }, [options.scopeKey, updateState])
 
   const open = useCallback(
     async (init?: ShadowInit<TValues>, context?: TContext) => {
       const ticket = ++seq.current
       const target = snapshotTarget()
       if (typeof init === 'function') {
-        const nextForm = build({} as TValues, true)
+        const nextForm = build({} as TValues, true, !mountedRef.current)
         replaceForm(nextForm)
-        setState((prev) => ({
+        updateState((prev) => ({
           ...prev,
           visible: true,
           loading: true,
@@ -273,24 +280,24 @@ export function useShadowFormOver<TValues = Record<string, any>, TContext = unkn
         }))
         try {
           const loaded = await (init as () => TValues | Partial<TValues> | Promise<TValues | Partial<TValues>>)()
-          if (ticket !== seq.current) return
-          const loadedForm = build(safeClone(loaded) as TValues, loaded !== undefined)
+          if (!mountedRef.current || ticket !== seq.current) return
+          const loadedForm = build(safeClone(loaded) as TValues, loaded !== undefined, !mountedRef.current)
           replaceForm(loadedForm)
-          setState((prev) => ({
+          updateState((prev) => ({
             ...prev,
             loading: false,
             form: loadedForm,
           }))
         } catch (error) {
-          if (ticket !== seq.current) return
-          setState((prev) => ({ ...prev, loading: false }))
+          if (!mountedRef.current || ticket !== seq.current) return
+          updateState((prev) => ({ ...prev, loading: false }))
           throw error
         }
         return
       }
-      const nextForm = build(safeClone(init) as TValues | undefined, init !== undefined)
+      const nextForm = build(safeClone(init) as TValues | undefined, init !== undefined, !mountedRef.current)
       replaceForm(nextForm)
-      setState({
+      updateState({
         visible: true,
         loading: false,
         submitting: false,
@@ -299,62 +306,64 @@ export function useShadowFormOver<TValues = Record<string, any>, TContext = unkn
         form: nextForm,
       })
     },
-    [build, replaceForm, snapshotTarget],
+    [build, replaceForm, snapshotTarget, updateState],
   )
 
   const cancel = useCallback(() => {
     seq.current += 1
     const context = stateRef.current.context
     engineOf(activeFormRef.current).dispose()
-    setState((prev) => ({ ...prev, visible: false, loading: false, submitting: false, context: undefined, target: null }))
+    updateState((prev) => ({ ...prev, visible: false, loading: false, submitting: false, context: undefined, target: null }))
     optionsRef.current.onCancel?.(context)
-  }, [])
+  }, [updateState])
 
   const confirm = useCallback(
     async (
       onOk?: (values: TValues, context: TContext | undefined) => void | false | Promise<void | false>,
     ): Promise<ShadowConfirmResult<TValues>> => {
-      const { form, context, target } = stateRef.current
-      if (!stateRef.current.visible || stateRef.current.loading) return { ok: false, errors: [] }
+      const { form, context, target, visible, loading, submitting } = stateRef.current
+      if (!visible || loading || submitting) return { ok: false, errors: [] }
       const ticket = ++seq.current
       const options = optionsRef.current
       const cancelled: ShadowConfirmResult<TValues> = { ok: false, errors: [] }
-      setState((prev) => ({ ...prev, submitting: true }))
+      updateState((prev) => ({ ...prev, submitting: true }))
       try {
         let snapshot: { values: TValues; model: TValues; omitted: Set<string> }
         try {
           snapshot = await form.submit(values => ({ values, model: form.values, omitted: new Set(engineOf(form).omittedPaths()) }))
         } catch (error) {
-          if (ticket !== seq.current) return cancelled
+          if (!mountedRef.current || ticket !== seq.current) return cancelled
           if (isFieldErrors(error)) return { ok: false, errors: error }
           throw error
         }
-        if (ticket !== seq.current) return cancelled
+        if (!mountedRef.current || ticket !== seq.current) return cancelled
         // Values and row identities must describe the validated draft even if onOk edits or reopens it.
         const { values, model, omitted } = snapshot
         const first = await options.onOk?.(values, context)
-        if (ticket !== seq.current) return cancelled
+        if (!mountedRef.current || ticket !== seq.current) return cancelled
         const second = await onOk?.(values, context)
-        if (ticket !== seq.current) return cancelled
+        if (!mountedRef.current || ticket !== seq.current) return cancelled
         if (first !== false && second !== false && target) {
           const merge = options.merge ?? ((current: TValues, payload: TValues) =>
             mergeShadowValues(current, payload, model, omitted, engineOf(form), target.host, rowLinks.current.get(form)))
           writeBack(target, values, merge, options.append)
         }
-        if (ticket === seq.current) {
+        if (mountedRef.current && ticket === seq.current) {
           seq.current++
           engineOf(activeFormRef.current).dispose()
-          setState((prev) => ({ ...prev, visible: false, submitting: false, context: undefined, target: null }))
+          updateState((prev) => ({ ...prev, visible: false, submitting: false, context: undefined, target: null }))
         }
         return { ok: true, values }
       } catch (error) {
-        if (ticket !== seq.current) return cancelled
+        if (!mountedRef.current || ticket !== seq.current) return cancelled
         throw error
       } finally {
-        if (ticket === seq.current) setState((prev) => (prev.submitting ? { ...prev, submitting: false } : prev))
+        if (mountedRef.current && ticket === seq.current) {
+          updateState((prev) => (prev.submitting ? { ...prev, submitting: false } : prev))
+        }
       }
     },
-    [],
+    [updateState],
   )
 
   const { target: _target, ...publicState } = state
