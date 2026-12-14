@@ -1,5 +1,7 @@
+import { unwrapDraft } from '../draft/patch'
 import { peelReadonly, unwrapReadonly } from '../draft/readonly'
 import { hasOwn } from './has-own'
+import { pathSegments } from './path'
 
 /** Structural equality for form data. */
 export function deepEqual(a: unknown, b: unknown): boolean {
@@ -94,9 +96,10 @@ function equalCollection(
 }
 
 export function clone<T>(value: T): T {
-  // Development views (`getValue`, `$value`) are proxies; structuredClone rejects them. Peel them first.
-  const plain = (typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production' ? unwrapReadonly(value) : value
-  if (typeof structuredClone === 'function') return structuredClone(plain)
+  // Development views (`getValue`, `$value`) and effect drafts are proxies; structuredClone rejects them. Peel them first.
+  let plain: unknown = unwrapDraft(value)
+  if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') plain = unwrapReadonly(plain)
+  if (typeof structuredClone === 'function') return structuredClone(plain) as T
   return JSON.parse(JSON.stringify(plain)) as T
 }
 
@@ -115,18 +118,40 @@ export function snapshot<T>(value: T): T {
  * Field-level dirty of the omitted node still sees changes under it that are not themselves in `skip`.
  * A hidden field does.
  */
+interface SkipNode {
+  skip?: boolean
+  children?: Map<string, SkipNode>
+}
+
 export function differsExcept(a: unknown, b: unknown, path: string, skip: readonly string[]): boolean {
   if (Object.is(a, b)) return false
-  const excluded = new Set(skip)
-  const parents = new Set<string>()
-  for (let cursor of excluded) {
-    while (cursor) {
-      const end = cursor.lastIndexOf('.')
-      cursor = end < 0 ? '' : cursor.slice(0, end)
-      if (parents.has(cursor)) break
-      parents.add(cursor)
+  const baseSegs = path ? pathSegments(path) : []
+  let rootTrie: SkipNode | undefined
+  for (const entry of skip) {
+    if (!entry) continue
+    const segs = pathSegments(entry)
+    if (segs.length <= baseSegs.length) continue
+    let matchesBase = true
+    for (let i = 0; i < baseSegs.length; i++) {
+      if (segs[i] !== baseSegs[i]) {
+        matchesBase = false
+        break
+      }
     }
+    if (!matchesBase) continue
+    let node = (rootTrie ??= {})
+    for (let i = baseSegs.length; i < segs.length; i++) {
+      const seg = segs[i]!
+      let next = node.children?.get(seg)
+      if (!next) {
+        next = {}
+        ;(node.children ??= new Map()).set(seg, next)
+      }
+      node = next
+    }
+    node.skip = true
   }
+  if (!rootTrie) return !equal(a, b)
 
   const active: ActiveComparisons = { left: new WeakMap(), right: new WeakSet() }
 
@@ -135,13 +160,13 @@ export function differsExcept(a: unknown, b: unknown, path: string, skip: readon
     return proto === Object.prototype || proto === null
   }
 
-  function differs(left: unknown, right: unknown, at: string): boolean {
+  function differs(left: unknown, right: unknown, trie: SkipNode | undefined): boolean {
     if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') {
       left = peelReadonly(left)
       right = peelReadonly(right)
     }
     if (Object.is(left, right)) return false
-    if (!parents.has(at) || left == null || right == null || typeof left !== 'object' || typeof right !== 'object') {
+    if (!trie?.children || left == null || right == null || typeof left !== 'object' || typeof right !== 'object') {
       return !equal(left, right, active)
     }
     const leftArr = Array.isArray(left)
@@ -156,10 +181,10 @@ export function differsExcept(a: unknown, b: unknown, path: string, skip: readon
     try {
       const keys = new Set([...Object.keys(left), ...Object.keys(right)])
       for (const key of keys) {
-        const child = at ? at + '.' + key : key
-        if (excluded.has(child)) continue
+        const childTrie = trie.children.get(key)
+        if (childTrie?.skip) continue
         if (hasOwn(left, key) !== hasOwn(right, key)) return true
-        if (differs((left as Record<string, unknown>)[key], (right as Record<string, unknown>)[key], child)) return true
+        if (differs((left as Record<string, unknown>)[key], (right as Record<string, unknown>)[key], childTrie)) return true
       }
       return false
     } finally {
@@ -167,5 +192,5 @@ export function differsExcept(a: unknown, b: unknown, path: string, skip: readon
       active.right.delete(right)
     }
   }
-  return differs(a, b, path)
+  return differs(a, b, rootTrie)
 }

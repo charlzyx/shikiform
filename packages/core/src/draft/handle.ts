@@ -1,7 +1,7 @@
 import { ShikiUsageError, showDraftPath } from '../errors'
 import { hasOwn } from '../shared/has-own'
 import { nearestName } from '../shared/near'
-import { appendValueKey } from '../shared/path'
+import { appendValueKey, parentPath, pathSegments } from '../shared/path'
 import { isDraftActive, type DraftHost } from './host'
 import { copyData } from './plain-clone'
 import type { Pos } from '../shared/tree-ops'
@@ -74,7 +74,7 @@ function assertWritable(path: string, key: string): void {
   const shown = showDraftPath(path)
   if (!key.startsWith('$')) {
     throw new ShikiUsageError(
-      `${shown}.${key} = … does nothing: ${shown} is a draft handle. Write the field's value with ${showDraftPath(path ? `${path}.${key}` : key)}.$value = …, ` +
+      `${shown}.${key} = … does nothing: ${shown} is a draft handle. Write the field's value with ${showDraftPath(appendValueKey(path, key))}.$value = …, ` +
         `or a state with ${shown}.$<state> = … ($value, $visible, $required, $componentProps …).`,
     )
   }
@@ -216,9 +216,9 @@ function eachCall(path: string): string {
 }
 
 function misuseCall(path: string): ShikiUsageError {
-  const dot = path.lastIndexOf('.')
-  const parent = dot < 0 ? '' : path.slice(0, dot)
-  const method = dot < 0 ? path : path.slice(dot + 1)
+  const parent = parentPath(path) ?? ''
+  const segs = pathSegments(path)
+  const method = segs[segs.length - 1] ?? path
   const owner = showDraftPath(parent)
   return new ShikiUsageError(
     `${owner}.${method}(…) is not a method: ${owner} is a draft handle (a path), not the value. ` +

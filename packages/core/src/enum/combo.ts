@@ -1,3 +1,9 @@
+import { hasOwn } from '../shared/has-own'
+
+function isUnsafeKey(key: string): boolean {
+  return key === '__proto__' || key === 'constructor' || key === 'prototype'
+}
+
 /**
  * One legal combination. Dimensions are plain keys (`color`, `storage`, …).
  * The table is supplied by the caller. Core has no catalog of its own.
@@ -29,15 +35,16 @@ export function comboOptions<T extends ComboRow>(
   dim: string,
   options?: { disabledWhen?: (rows: readonly T[]) => boolean },
 ): ComboOption[] {
-  const others: Record<string, unknown> = {}
+  if (isUnsafeKey(dim)) return []
+  const others: Record<string, unknown> = Object.create(null)
   for (const [key, value] of Object.entries(selection)) {
-    if (key === dim) continue
+    if (key === dim || isUnsafeKey(key)) continue
     others[key] = value
   }
   const groups = new Map<unknown, T[]>()
   for (const row of table) {
     if (!matches(row, others)) continue
-    const value = row[dim]
+    const value = hasOwn(row, dim) ? row[dim] : undefined
     const list = groups.get(value)
     if (list) list.push(row)
     else groups.set(value, [row])
@@ -55,8 +62,8 @@ export function comboOptions<T extends ComboRow>(
 
 function matches(row: ComboRow, selection: Record<string, unknown>): boolean {
   for (const [key, value] of Object.entries(selection)) {
-    if (value == null || value === '') continue
-    if (row[key] !== value) return false
+    if (isUnsafeKey(key) || value == null || value === '') continue
+    if (!hasOwn(row, key) || row[key] !== value) return false
   }
   return true
 }

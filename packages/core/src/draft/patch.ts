@@ -25,6 +25,7 @@ export type DraftWriteKind = 'set' | 'mutate' | 'delete'
 
 import { arrayIndex, hasArrayIndex, writeArrayIndex } from '../shared/dense-array'
 import { hasOwn } from '../shared/has-own'
+import { carryOrigin, originOf } from '../shared/path'
 import { isDraftActive, type DraftScope } from './host'
 import { peelReadonly } from './readonly'
 
@@ -40,6 +41,13 @@ const draftRaw = new WeakMap<object, () => unknown>()
 
 /** Sentinel value reported for `delete draft.key`. An array index becomes a hole; `length` stays the same. */
 export const DELETE = Symbol('shikiform.delete')
+
+/** Peel one patch draft proxy to its current raw value without walking children. */
+export function peelDraft<V>(value: V): V {
+  if (value === null || typeof value !== 'object') return value
+  const read = draftRaw.get(value)
+  return read ? (read() as V) : value
+}
 
 /** Plain object or array: the only values wrapped for nested writes. */
 export function isPatchable(value: unknown): value is Record<string, unknown> | unknown[] {
@@ -70,15 +78,18 @@ export function setIn(root: unknown, keys: readonly string[], value: unknown): u
         if (!hasArrayIndex(root, index)) return root
         const copy = root.slice()
         delete copy[index]
+        carryOrigin(root, copy)
         return copy
       }
       if (!hasOwn(node, key)) return root
       const copy = root.slice()
       delete (copy as unknown as Record<string, unknown>)[key]
+      carryOrigin(root, copy)
       return copy
     }
     if (!hasOwn(node, key)) return root
     const { [key]: _drop, ...others } = node
+    carryOrigin(root, others)
     return others
   }
   if (Object.is(prev, next) && hasOwn(node, key)) return root
@@ -87,45 +98,163 @@ export function setIn(root: unknown, keys: readonly string[], value: unknown): u
     if (index === undefined) return root
     const copy = root.slice()
     writeArrayIndex(copy, index, next)
+    carryOrigin(root, copy)
     return copy
   }
-  return { ...node, [key]: next }
+  const copy = { ...node, [key]: next }
+  carryOrigin(root, copy)
+  return copy
 }
+
+const DRAFT_CYCLE = Symbol('shikiform.draft.cycle')
 
 /**
  * Replace draft proxies in `value` with their raw data so stored state never holds a proxy.
  * Plain objects and arrays are copied only when a nested proxy is found; anything else is kept.
  */
-export function unwrapDraft(value: unknown, seen?: WeakSet<object>): unknown {
+export function unwrapDraft(value: unknown): unknown {
+  if (value === null || typeof value !== 'object') return value
+  const state = new WeakMap<object, object | typeof DRAFT_CYCLE>()
+  try {
+    return unwrapDraftFast(value, state)
+  } catch (err) {
+    if (err === DRAFT_CYCLE) return unwrapDraftCyclic(value)
+    throw err
+  }
+}
+
+function clonePlainObjectShell(value: object): Record<PropertyKey, unknown> {
+  const copy = Object.getPrototypeOf(value) === null ? Object.create(null) : {}
+  for (const key of Reflect.ownKeys(value)) {
+    const desc = Reflect.getOwnPropertyDescriptor(value, key)
+    if (desc) Object.defineProperty(copy, key, desc)
+  }
+  return copy
+}
+
+function unwrapDraftFast(value: unknown, state: WeakMap<object, object | typeof DRAFT_CYCLE>): unknown {
   if (value === null || typeof value !== 'object') return value
   const read = draftRaw.get(value)
-  if (read) return read()
+  if (read) return unwrapDraftFast(read(), state)
   if (!isPatchable(value)) return value
-  const visited = seen ?? new WeakSet<object>()
-  if (visited.has(value)) return value
-  visited.add(value)
-  if (Array.isArray(value)) {
-    let copy: unknown[] | undefined
-    for (let i = 0; i < value.length; i++) {
-      if (!Object.prototype.hasOwnProperty.call(value, i)) continue
-      const next = unwrapDraft(value[i], visited)
-      if (!Object.is(next, value[i])) {
-        copy ??= value.slice()
-        copy[i] = next
+  const visited = state.get(value)
+  if (visited === DRAFT_CYCLE) throw DRAFT_CYCLE
+  if (visited) return visited
+  state.set(value, DRAFT_CYCLE)
+  const isArr = Array.isArray(value)
+  let copy: any
+  for (const key of Reflect.ownKeys(value)) {
+    if (isArr && key === 'length') continue
+    const desc = Reflect.getOwnPropertyDescriptor(value, key)
+    if (!desc || !('value' in desc)) continue
+    const next = unwrapDraftFast(desc.value, state)
+    if (!Object.is(next, desc.value)) {
+      copy ??= isArr ? (value as unknown[]).slice() : clonePlainObjectShell(value)
+      Object.defineProperty(copy, key, { ...desc, value: next })
+    }
+  }
+  const result = copy ?? value
+  state.set(value, result)
+  return result
+}
+
+function peelAllDrafts(value: unknown): { value: unknown; peeled: boolean } {
+  let cur = value
+  let peeled = false
+  while (cur !== null && typeof cur === 'object') {
+    const read = draftRaw.get(cur)
+    if (!read) break
+    cur = read()
+    peeled = true
+  }
+  return { value: cur, peeled }
+}
+
+function unwrapDraftCyclic(root: unknown): unknown {
+  const rootPeeled = peelAllDrafts(root).value
+  if (rootPeeled === null || typeof rootPeeled !== 'object' || !isPatchable(rootPeeled)) return rootPeeled
+  const visited = new WeakSet<object>([rootPeeled])
+  const queue: object[] = [rootPeeled]
+  const dirty = new Set<object>()
+  const reverseEdges = new Map<object, Set<object>>()
+  while (queue.length) {
+    const node = queue.pop()!
+    const isArr = Array.isArray(node)
+    for (const key of Reflect.ownKeys(node)) {
+      if (isArr && key === 'length') continue
+      const desc = Reflect.getOwnPropertyDescriptor(node, key)
+      if (!desc || !('value' in desc)) continue
+      const { value: inner, peeled } = peelAllDrafts(desc.value)
+      if (peeled) dirty.add(node)
+      if (inner !== null && typeof inner === 'object' && isPatchable(inner)) {
+        let parents = reverseEdges.get(inner)
+        if (!parents) reverseEdges.set(inner, (parents = new Set()))
+        parents.add(node)
+        if (!visited.has(inner)) {
+          visited.add(inner)
+          queue.push(inner)
+        }
       }
     }
-    return copy ?? value
   }
-  let copy: Record<string, unknown> | undefined
-  const record = value as Record<string, unknown>
-  for (const key of Object.keys(record)) {
-    const next = unwrapDraft(record[key], visited)
-    if (!Object.is(next, record[key])) {
-      copy ??= { ...record }
-      copy[key] = next
+  if (!dirty.size) return rootPeeled
+  const dirtyQueue = [...dirty]
+  while (dirtyQueue.length) {
+    const cur = dirtyQueue.pop()!
+    for (const parent of reverseEdges.get(cur) ?? []) {
+      if (!dirty.has(parent)) {
+        dirty.add(parent)
+        dirtyQueue.push(parent)
+      }
     }
   }
-  return copy ?? value
+  const copies = new Map<object, object>()
+  for (const node of dirty) {
+    copies.set(
+      node,
+      Array.isArray(node)
+        ? new Array(node.length)
+        : Object.getPrototypeOf(node) === null
+          ? Object.create(null)
+          : {},
+    )
+  }
+  const resolve = (v: unknown): unknown => {
+    const inner = peelAllDrafts(v).value
+    return inner !== null && typeof inner === 'object' ? (copies.get(inner) ?? inner) : inner
+  }
+  for (const [node, copy] of copies) {
+    const isArr = Array.isArray(node)
+    for (const key of Reflect.ownKeys(node)) {
+      if (isArr && key === 'length') continue
+      const desc = Reflect.getOwnPropertyDescriptor(node, key)
+      if (!desc) continue
+      Object.defineProperty(copy, key, 'value' in desc ? { ...desc, value: resolve(desc.value) } : desc)
+    }
+  }
+  return resolve(root)
+}
+
+interface ElementSlot {
+  origin: object
+  lastArr: unknown[]
+  index: number | undefined
+  lastNode: unknown
+  overwritten: boolean
+}
+
+interface DraftStep {
+  resolve(): { keys: string[] | undefined; node: unknown }
+  afterChildWrite?(): void
+  afterSelfArrayMutate?(): void
+  childSlots?: Set<ElementSlot>
+}
+
+function findByOrigin(arr: readonly unknown[], origin: object): number | undefined {
+  for (let i = 0; i < arr.length; i++) {
+    if (hasOwn(arr, i) && originOf(arr[i]) === origin) return i
+  }
+  return undefined
 }
 
 /**
@@ -137,17 +266,43 @@ export function createPatchDraft(
   write: (keys: string[], value: unknown, kind: DraftWriteKind) => void,
   scope?: DraftScope,
   keys: string[] = [],
+  internalStep?: DraftStep,
+  initialHint?: unknown,
 ): any {
-  const walk = (source: () => unknown): any => {
-    let node: any = source()
-    for (const key of keys) {
-      node = node != null && typeof node === 'object' && hasOwn(node, key) ? node[key] : undefined
-    }
-    return node
+  const step: DraftStep = internalStep ?? {
+    resolve() {
+      let node: any = read()
+      for (const key of keys) {
+        node = node != null && typeof node === 'object' && hasOwn(node, key) ? node[key] : undefined
+      }
+      return { keys, node }
+    },
   }
-  const current = (): any => walk(read)
-  const initial = current()
+  const current = (): any => step.resolve().node
+  const initial = initialHint !== undefined ? initialHint : current()
   const target: object = Array.isArray(initial) ? [] : {}
+
+  const syncSlotsBeforeArrayMutate = (live: unknown[]) => {
+    if (!step.childSlots || step.resolve().node === live) return
+    for (const slot of step.childSlots) {
+      if (!slot.overwritten && slot.index !== undefined && slot.index < live.length && hasOwn(live, slot.index)) {
+        const elem = live[slot.index]
+        if (isPatchable(elem)) carryOrigin(slot.origin, elem)
+      }
+    }
+  }
+
+  const noteSlotOverwrite = (idx: number, rawNext: unknown) => {
+    if (!step.childSlots) return
+    const nextOrigin = originOf(rawNext)
+    for (const slot of step.childSlots) {
+      if (slot.index === idx && nextOrigin !== slot.origin) {
+        slot.overwritten = true
+        slot.index = undefined
+      }
+    }
+  }
+
   const proxy = new Proxy(target, {
     get(_t, prop) {
       const node = current()
@@ -165,12 +320,18 @@ export function createPatchDraft(
           return (...args: unknown[]) => {
             if (!isDraftActive(scope)) return RETURNS_PROXY.has(prop) ? proxy : undefined
             // Re-read at call time so `push(a); push(b)` and a saved method both see earlier writes this pass.
-            const live = current()
+            const resolved = step.resolve()
+            const live = resolved.node
             const method = (Array.prototype as unknown as Record<string, (this: unknown, ...a: unknown[]) => unknown>)[prop]!
-            if (!Array.isArray(live)) return method.apply(live, args.map((arg) => unwrapDraft(arg)))
+            const unwrappedArgs = args.map((arg) => unwrapDraft(arg))
+            if (!Array.isArray(live)) return method.apply(live, unwrappedArgs)
+            if (!resolved.keys) return RETURNS_PROXY.has(prop) ? proxy : undefined
+            syncSlotsBeforeArrayMutate(live)
             const copy = live.slice()
-            const ret = method.apply(copy, args.map((arg) => unwrapDraft(arg)))
-            write(keys, copy, 'mutate')
+            const ret = method.apply(copy, unwrappedArgs)
+            write(resolved.keys, copy, 'mutate')
+            step.afterSelfArrayMutate?.()
+            step.afterChildWrite?.()
             return RETURNS_PROXY.has(prop) ? proxy : ret
           }
         }
@@ -187,39 +348,130 @@ export function createPatchDraft(
         if (typeof method === 'function') return (...args: unknown[]) => Reflect.apply(method, proxy, args)
         return value.bind(node)
       }
-      return isPatchable(value) ? createPatchDraft(read, write, scope, [...keys, prop]) : value
+      if (!isPatchable(value)) return value
+      const idx = Array.isArray(node) ? arrayIndex(prop) : undefined
+      if (idx !== undefined && Array.isArray(node)) {
+        const slot: ElementSlot = {
+          origin: originOf(value)!,
+          lastArr: node,
+          index: idx,
+          lastNode: value,
+          overwritten: false,
+        }
+        ;(step.childSlots ??= new Set()).add(slot)
+        const elemStep: DraftStep = {
+          resolve() {
+            const parent = step.resolve()
+            if (!parent.keys || !Array.isArray(parent.node)) return { keys: undefined, node: slot.lastNode }
+            const liveArr = parent.node
+            let at = slot.index
+            const matchesAt = (i: number | undefined) =>
+              i !== undefined && i < liveArr.length && hasOwn(liveArr, i) && originOf(liveArr[i]) === slot.origin
+            if (!matchesAt(at)) {
+              const found = findByOrigin(liveArr, slot.origin)
+              if (found !== undefined) {
+                at = found
+                slot.overwritten = false
+              } else if (
+                !slot.overwritten &&
+                at !== undefined &&
+                at < liveArr.length &&
+                hasOwn(liveArr, at) &&
+                isPatchable(liveArr[at]) &&
+                step.resolve().node !== liveArr
+              ) {
+                // Sparse UI PatchTree synthesizes a fresh array on each read when no array mutator has replaced it.
+              } else {
+                at = undefined
+              }
+              slot.index = at
+            }
+            slot.lastArr = liveArr
+            if (at === undefined) return { keys: undefined, node: slot.lastNode }
+            const liveElem = liveArr[at]
+            slot.lastNode = liveElem
+            return { keys: [...parent.keys, String(at)], node: liveElem }
+          },
+          afterChildWrite() {
+            const parent = step.resolve()
+            if (Array.isArray(parent.node) && slot.index !== undefined && slot.index < parent.node.length && hasOwn(parent.node, slot.index)) {
+              slot.lastNode = parent.node[slot.index]
+              slot.lastArr = parent.node
+            }
+            step.afterChildWrite?.()
+          },
+          afterSelfArrayMutate() {
+            const parent = step.resolve()
+            if (Array.isArray(parent.node) && slot.index !== undefined && slot.index < parent.node.length && hasOwn(parent.node, slot.index)) {
+              const updated = parent.node[slot.index]
+              if (isPatchable(updated)) carryOrigin(slot.origin, updated)
+              slot.lastNode = updated
+              slot.lastArr = parent.node
+            }
+          },
+        }
+        return createPatchDraft(read, write, scope, [], elemStep, value)
+      }
+      const propStep: DraftStep = {
+        resolve() {
+          const parent = step.resolve()
+          const pNode = parent.node
+          const child = pNode != null && typeof pNode === 'object' && hasOwn(pNode, prop) ? (pNode as Record<string, unknown>)[prop] : undefined
+          return { keys: parent.keys ? [...parent.keys, prop] : undefined, node: child }
+        },
+        afterChildWrite() {
+          step.afterChildWrite?.()
+        },
+      }
+      return createPatchDraft(read, write, scope, [], propStep, value)
     },
     set(_t, prop, value) {
       if (!isDraftActive(scope)) return true
-      const node = current()
+      const resolved = step.resolve()
+      if (!resolved.keys) return true
+      const node = resolved.node
       // `arr.length = 0` must store a shorter array, not a patch object that merely has a `length` key.
       if (Array.isArray(node) && prop === 'length') {
+        syncSlotsBeforeArrayMutate(node)
         const copy = node.slice()
         const prev = copy.length
         copy.length = value as number
         // Growing `length` leaves holes. Own `undefined` slots keep the copy dense.
         for (let i = prev; i < copy.length; i++) copy[i] = undefined
-        write(keys, unwrapDraft(copy), 'mutate')
+        write(resolved.keys, unwrapDraft(copy), 'mutate')
+        step.afterSelfArrayMutate?.()
+        step.afterChildWrite?.()
         return true
       }
-      write([...keys, String(prop)], unwrapDraft(value), 'set')
+      const unwrapped = unwrapDraft(value)
+      const idx = Array.isArray(node) && typeof prop === 'string' ? arrayIndex(prop) : undefined
+      if (idx !== undefined) noteSlotOverwrite(idx, unwrapped)
+      write([...resolved.keys, String(prop)], unwrapped, 'set')
+      step.afterChildWrite?.()
       return true
     },
     deleteProperty(_t, prop) {
       if (!isDraftActive(scope)) return true
+      const resolved = step.resolve()
+      if (!resolved.keys) return true
       if (typeof prop === 'string') {
         const index = arrayIndex(prop)
         if (index !== undefined) {
-          const node = current()
+          const node = resolved.node
           if (Array.isArray(node)) {
             // Native `delete arr[i]`: one hole, same `length`, later indexes stay put.
             // At or past `length`, or on a hole, JavaScript changes nothing.
-            if (hasArrayIndex(node, index)) write([...keys, prop], DELETE, 'delete')
+            if (hasArrayIndex(node, index)) {
+              noteSlotOverwrite(index, DELETE)
+              write([...resolved.keys, prop], DELETE, 'delete')
+              step.afterChildWrite?.()
+            }
             return true
           }
         }
       }
-      write([...keys, String(prop)], DELETE, 'delete')
+      write([...resolved.keys, String(prop)], DELETE, 'delete')
+      step.afterChildWrite?.()
       return true
     },
     has(_t, prop) {
@@ -234,9 +486,13 @@ export function createPatchDraft(
     },
     getOwnPropertyDescriptor(_t, prop) {
       const node = current()
-      if (Array.isArray(target) && prop === 'length') return Reflect.getOwnPropertyDescriptor(target, 'length')
-      if (node == null || !Object.prototype.hasOwnProperty.call(node, prop)) return undefined
-      return { configurable: true, enumerable: true, writable: true, value: (this as any).get(_t, prop) }
+      if (Array.isArray(target) && prop === 'length') {
+        return { value: Array.isArray(node) ? node.length : 0, writable: true, enumerable: false, configurable: false }
+      }
+      if (node == null) return undefined
+      const desc = Reflect.getOwnPropertyDescriptor(node, prop)
+      if (!desc) return undefined
+      return { configurable: true, enumerable: !!desc.enumerable, writable: true, value: (this as any).get(_t, prop) }
     },
   })
   draftRaw.set(proxy, current)

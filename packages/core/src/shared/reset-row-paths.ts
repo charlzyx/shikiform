@@ -1,7 +1,7 @@
 import { isPatchable } from '../draft/patch'
 import { ShikiUsageError } from '../errors'
 import { arrayIndex } from './dense-array'
-import { getAt, joinPath, parentPath } from './path'
+import { appendValueKey, getAt, joinPath, parentPath } from './path'
 import type { RowIds } from './row-paths'
 
 interface TreeKeys { rowKey: string; childrenKey: string }
@@ -22,7 +22,9 @@ export function resetRowIds(written: string, before: unknown, after: unknown, ke
   const references = new WeakMap<object, number>()
   const duplicateKeys = new Set<string>()
   const fixedSlots = new Set<string>()
-  const outsideReset = (path: string) => written !== '' && path !== written && !path.startsWith(written + '.')
+  const isDescendant = (child: string, ancestor: string) =>
+    child.startsWith(ancestor + '.') || child.startsWith(ancestor + '[')
+  const outsideReset = (path: string) => written !== '' && path !== written && !isDescendant(path, written)
   let serial = 0
 
   const collect = (values: unknown, matchDuplicatesByReference: boolean, ambiguousSlots?: ReadonlySet<string>) => {
@@ -34,7 +36,7 @@ export function resetRowIds(written: string, before: unknown, after: unknown, ke
     const visit = (value: unknown, path: string, scope: RowScope, tree?: TreeKeys & { scope: RowScope }): void => {
       // Outside the reset, only nodes of the same tree can affect row matching.
       if (!tree && path && resetTarget && path !== resetTarget &&
-          !resetTarget.startsWith(path + '.') && !path.startsWith(resetTarget + '.')) return
+          !isDescendant(resetTarget, path) && !isDescendant(path, resetTarget)) return
       const trackObject = Array.isArray(value) || isPatchable(value)
       if (trackObject) {
         if (seenObjects.has(value)) {
@@ -67,7 +69,7 @@ export function resetRowIds(written: string, before: unknown, after: unknown, ke
             let scopePart = keyPart
             if (!record) {
               identityPart = scopePart = `[#${i}]`
-            } else if (resetTarget.startsWith(rowPath + '.')) {
+            } else if (isDescendant(resetTarget, rowPath)) {
               // setAt shallow-copies ancestor rows along the path to the reset.
               identityPart = scopePart = `[@${JSON.stringify(rowPath)}]`
             } else if (key == null || (matchDuplicatesByReference && duplicateKeys.has(scopedKey))) {
@@ -95,7 +97,7 @@ export function resetRowIds(written: string, before: unknown, after: unknown, ke
         } else if (isPatchable(value)) {
           for (const [key, child] of Object.entries(value)) {
             const part = `.${JSON.stringify(key)}`
-            visit(child, joinPath(path, key), { identity: scope.identity + part, keys: scope.keys + part },
+            visit(child, appendValueKey(path, key), { identity: scope.identity + part, keys: scope.keys + part },
               key === tree?.childrenKey && Array.isArray(child) ? tree : undefined)
           }
         }

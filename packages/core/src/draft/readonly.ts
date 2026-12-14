@@ -1,5 +1,6 @@
 import { ShikiUsageError, showDraftPath } from '../errors'
 import { hasOwn } from '../shared/has-own'
+import { appendValueKey } from '../shared/path'
 
 /**
  * Development guard for live store values.
@@ -72,7 +73,7 @@ export function isGuardable(value: unknown): value is object {
 
 function childPath(path: string, prop: PropertyKey): string {
   if (typeof prop !== 'string') return path
-  return path ? `${path}.${prop}` : prop
+  return appendValueKey(path, prop)
 }
 
 export function readonlyValue<V>(value: V, path: string): V {
@@ -88,9 +89,10 @@ export function readonlyValue<V>(value: V, path: string): V {
   const locate = isArray ? locateMethods(value) : undefined
   let arrayMutators: Map<string, () => never> | undefined
   let collectionMethods: Map<PropertyKey, { raw: unknown; fn: unknown }> | undefined
-  // Non-frozen shallow shell for frozen / sealed / non-extensible objects and arrays so frozen properties can
-  // still return cached child views without violating Proxy invariants; normal extensible objects proxy directly.
-  const useShell = !isCollection && !Object.isExtensible(value)
+  // Non-frozen shallow shell for plain objects and arrays (whether extensible, non-extensible, or holding
+  // non-configurable non-writable own properties) so locked properties still return cached child views without
+  // violating Proxy invariants.
+  const useShell = !isCollection
   const proxyTarget: object = useShell
     ? isArray
       ? []
@@ -125,10 +127,6 @@ export function readonlyValue<V>(value: V, path: string): V {
       const raw = Reflect.get(value, prop, receiver)
       // Primitives and functions: no descriptor object, no view.
       if (!isGuardable(raw)) return raw
-      if (!useShell) {
-        const desc = Reflect.getOwnPropertyDescriptor(value, prop)
-        if (desc && desc.configurable === false && desc.writable === false) return raw
-      }
       return readonlyValue(raw, at(prop))
     },
     getOwnPropertyDescriptor(_target, prop) {
@@ -138,7 +136,12 @@ export function readonlyValue<V>(value: V, path: string): V {
       const desc = Reflect.getOwnPropertyDescriptor(value, prop)
       if (!desc) return undefined
       if (!useShell) {
-        if (!desc.configurable && !desc.writable) return desc
+        if (!desc.configurable) {
+          if ('value' in desc && desc.writable && isGuardable(desc.value)) {
+            return { ...desc, value: readonlyValue(desc.value, at(prop)) }
+          }
+          return desc
+        }
         if ('value' in desc && isGuardable(desc.value)) return { ...desc, value: readonlyValue(desc.value, at(prop)) }
         return desc
       }
@@ -155,6 +158,12 @@ export function readonlyValue<V>(value: V, path: string): V {
     },
     defineProperty(_target, prop) {
       throw assignMutation(path, prop)
+    },
+    preventExtensions() {
+      const shown = `${showDraftPath(path)}.$value`
+      throw new ShikiUsageError(
+        `Object.freeze / Object.preventExtensions(${shown}) cannot mutate a read-only development view.${CLONE_HINT}`,
+      )
     },
     setPrototypeOf() {
       const shown = `${showDraftPath(path)}.$value`
@@ -180,13 +189,14 @@ export function readonlyValue<V>(value: V, path: string): V {
 }
 
 function peelSetArg(other: unknown): { arg: unknown; isView: boolean; peeledItems?: Set<unknown> } {
-  if (other == null || typeof other !== 'object') return { arg: other, isView: false }
-  const raw = readRawTarget(other)
-  if (raw) return { arg: raw, isView: true }
-  if (other instanceof Set) {
+  if (other == null || (typeof other !== 'object' && typeof other !== 'function')) return { arg: other, isView: false }
+  const raw = typeof other === 'object' ? readRawTarget(other) : undefined
+  if (raw && (raw instanceof Set || raw instanceof Map)) return { arg: raw, isView: true }
+  if (other instanceof Set || other instanceof Map) {
     let peeledItems: Set<unknown> | undefined
     const items: unknown[] = []
-    for (const item of other) {
+    const keys = other instanceof Map ? other.keys() : other
+    for (const item of keys) {
       const peeled = peelReadonly(item)
       items.push(peeled)
       if (peeled !== item) {
@@ -196,7 +206,47 @@ function peelSetArg(other: unknown): { arg: unknown; isView: boolean; peeledItem
     }
     return { arg: peeledItems ? new Set(items) : other, isView: false, peeledItems }
   }
-  return { arg: other, isView: false }
+  const rawSize = (other as { size?: unknown }).size
+  const numSize = Number(rawSize)
+  if (Number.isNaN(numSize)) return { arg: { size: NaN }, isView: false }
+  const intSize = Math.trunc(numSize)
+  if (intSize < 0) return { arg: { size: intSize }, isView: false }
+  const hasFn = (other as { has?: unknown }).has
+  if (typeof hasFn !== 'function') return { arg: { size: numSize, has: hasFn }, isView: false }
+  const keysFn = (other as { keys?: unknown }).keys
+  if (typeof keysFn !== 'function') return { arg: { size: numSize, has: hasFn, keys: keysFn }, isView: false }
+  const peeledItems = new Set<unknown>()
+  const arg = {
+    size: numSize,
+    has(v: unknown) {
+      const rawV = peelReadonly(v)
+      if (Reflect.apply(hasFn, other, [rawV])) return true
+      const viewV = rawV !== null && typeof rawV === 'object' ? VIEWS.get(rawV) : undefined
+      return viewV !== undefined ? Boolean(Reflect.apply(hasFn, other, [viewV])) : false
+    },
+    keys() {
+      const iter = Reflect.apply(keysFn, other, []) as Iterator<unknown> | null | undefined
+      if (iter == null || (typeof iter !== 'object' && typeof iter !== 'function')) return iter
+      const nextFn = iter.next
+      if (typeof nextFn !== 'function') return iter
+      return {
+        next() {
+          const step = Reflect.apply(nextFn, iter, []) as IteratorResult<unknown>
+          if (!step || typeof step !== 'object' || step.done) return step
+          const peeled = peelReadonly(step.value)
+          if (peeled !== step.value) peeledItems.add(peeled)
+          return { done: false, value: peeled }
+        },
+        return(val?: unknown) {
+          return typeof iter.return === 'function' ? iter.return(val) : { done: true, value: undefined }
+        },
+        [Symbol.iterator]() {
+          return this
+        },
+      }
+    },
+  }
+  return { arg, isView: false, peeledItems }
 }
 
 function readCollection(
@@ -206,6 +256,11 @@ function readCollection(
   view: object,
   methods: Map<PropertyKey, { raw: unknown; fn: unknown }>,
 ): unknown {
+  const ownDesc = Reflect.getOwnPropertyDescriptor(target, prop)
+  if (ownDesc && !ownDesc.configurable) {
+    if ('value' in ownDesc && !ownDesc.writable) return ownDesc.value
+    if (!('value' in ownDesc) && ownDesc.get === undefined) return undefined
+  }
   // Proxies have no Date/Map/Set internal slot, so Object.prototype.toString would say [object Object]
   // unless @@toStringTag is present. date-fns and similar accept either the tag or instanceof.
   if (prop === Symbol.toStringTag) return target instanceof Map ? 'Map' : target instanceof Set ? 'Set' : 'Date'
@@ -245,7 +300,7 @@ function wrapCollectionMethod(
       return (other: unknown) => {
         const { arg, isView, peeledItems } = peelSetArg(other)
         const result = raw.call(target, arg) as Set<unknown>
-        const rawOther = isView && arg instanceof Set ? arg : undefined
+        const rawOther = isView && (arg instanceof Set || arg instanceof Map) ? arg : undefined
         const out = new Set<unknown>()
         for (const item of result) {
           const fromStore = target.has(item) || (rawOther !== undefined && rawOther.has(item)) || (peeledItems !== undefined && peeledItems.has(item))
@@ -368,37 +423,58 @@ export function peelReadonly<V>(value: V): V {
   return (readRawTarget(value) as V) ?? value
 }
 
+const CYCLE_DETECTED = Symbol('shikiform.readonly.cycle')
+
 /** Plain data for a value that may contain read-only views. Returns `value` itself when it holds none. */
 export function unwrapReadonly<V>(value: V): V {
   if (!anyViewsCreated() || value == null || typeof value !== 'object') return value
-  return unwrap(value, new WeakMap()) as V
+  const state = new WeakMap<object, object | typeof CYCLE_DETECTED>()
+  try {
+    return unwrap(value, state) as V
+  } catch (err) {
+    if (err === CYCLE_DETECTED) return unwrapCyclic(value) as V
+    throw err
+  }
 }
 
-function unwrap(value: unknown, seen: WeakMap<object, object>): unknown {
+function unwrap(value: unknown, state: WeakMap<object, object | typeof CYCLE_DETECTED>): unknown {
   if (value == null || typeof value !== 'object') return value
   const target = readRawTarget(value)
-  if (target) return target
-  const visited = seen.get(value)
+  if (target) return unwrap(target, state)
+  const visited = state.get(value)
+  if (visited === CYCLE_DETECTED) throw CYCLE_DETECTED
   if (visited) return visited
-  seen.set(value, value)
-  const raw = unwrapChildren(value, seen)
-  seen.set(value, raw)
+  state.set(value, CYCLE_DETECTED)
+  const raw = unwrapChildren(value, state)
+  state.set(value, raw)
   return raw
 }
 
-function unwrapChildren(value: object, seen: WeakMap<object, object>): object {
+function clonePlainShell(value: object): Record<PropertyKey, unknown> {
+  const copy = Object.getPrototypeOf(value) === null ? Object.create(null) : {}
+  for (const key of Reflect.ownKeys(value)) {
+    const desc = Reflect.getOwnPropertyDescriptor(value, key)
+    if (desc) Object.defineProperty(copy, key, desc)
+  }
+  return copy
+}
+
+function unwrapChildren(value: object, state: WeakMap<object, object | typeof CYCLE_DETECTED>): object {
   if (value instanceof Date) return value
-  if (value instanceof Map) return unwrapMap(value, seen)
-  if (value instanceof Set) return unwrapSet(value, seen)
+  if (value instanceof Map) return unwrapMap(value, state)
+  if (value instanceof Set) return unwrapSet(value, state)
   if (!Array.isArray(value) && !isPlainData(value)) return value
   let copy: any
-  const keys = Reflect.ownKeys(value)
-  for (const key of keys) {
-    const item = (value as any)[key]
-    const next = unwrap(item, seen)
+  const isArr = Array.isArray(value)
+  for (const key of Reflect.ownKeys(value)) {
+    if (isArr && key === 'length') continue
+    const desc = Reflect.getOwnPropertyDescriptor(value, key)
+    if (!desc || !('value' in desc)) continue
+    const item = desc.value
+    const next = unwrap(item, state)
     if (next !== item) {
-      copy ??= Array.isArray(value) ? (value as unknown[]).slice() : { ...(value as object) }
-      Object.defineProperty(copy, key, { value: next, enumerable: true, configurable: true, writable: true })
+      copy ??= isArr ? (value as unknown[]).slice() : clonePlainShell(value)
+      Object.defineProperty(copy, key, { ...desc, value: next })
     }
   }
   return copy ?? value
@@ -410,11 +486,111 @@ function isPlainData(value: object): boolean {
   return proto === Object.prototype || proto === null
 }
 
-function unwrapMap(value: Map<unknown, unknown>, seen: WeakMap<object, object>): Map<unknown, unknown> {
+function isUnwrappableContainer(value: object): boolean {
+  return Array.isArray(value) || value instanceof Map || value instanceof Set || isPlainData(value)
+}
+
+function peelAllReadonly(value: unknown): { value: unknown; peeled: boolean } {
+  let cur = value
+  let peeled = false
+  while (cur != null && typeof cur === 'object') {
+    const raw = readRawTarget(cur)
+    if (!raw) break
+    cur = raw
+    peeled = true
+  }
+  return { value: cur, peeled }
+}
+
+function unwrapCyclic(root: unknown): unknown {
+  const rootPeeled = peelAllReadonly(root).value
+  if (rootPeeled == null || typeof rootPeeled !== 'object' || !isUnwrappableContainer(rootPeeled)) return rootPeeled
+  const visited = new WeakSet<object>([rootPeeled])
+  const queue: object[] = [rootPeeled]
+  const dirty = new Set<object>()
+  const reverseEdges = new Map<object, Set<object>>()
+  const inspect = (owner: object, child: unknown) => {
+    const { value: inner, peeled } = peelAllReadonly(child)
+    if (peeled) dirty.add(owner)
+    if (inner != null && typeof inner === 'object' && isUnwrappableContainer(inner)) {
+      let parents = reverseEdges.get(inner)
+      if (!parents) reverseEdges.set(inner, (parents = new Set()))
+      parents.add(owner)
+      if (!visited.has(inner)) {
+        visited.add(inner)
+        queue.push(inner)
+      }
+    }
+  }
+  while (queue.length) {
+    const node = queue.pop()!
+    if (node instanceof Map) {
+      for (const [k, v] of node) {
+        inspect(node, k)
+        inspect(node, v)
+      }
+    } else if (node instanceof Set) {
+      for (const item of node) inspect(node, item)
+    } else {
+      const isArr = Array.isArray(node)
+      for (const key of Reflect.ownKeys(node)) {
+        if (isArr && key === 'length') continue
+        const desc = Reflect.getOwnPropertyDescriptor(node, key)
+        if (desc && 'value' in desc) inspect(node, desc.value)
+      }
+    }
+  }
+  if (!dirty.size) return rootPeeled
+  const dirtyQueue = [...dirty]
+  while (dirtyQueue.length) {
+    const cur = dirtyQueue.pop()!
+    for (const parent of reverseEdges.get(cur) ?? []) {
+      if (!dirty.has(parent)) {
+        dirty.add(parent)
+        dirtyQueue.push(parent)
+      }
+    }
+  }
+  const copies = new Map<object, object>()
+  for (const node of dirty) {
+    const shell: object = Array.isArray(node)
+      ? new Array(node.length)
+      : node instanceof Map
+        ? new Map()
+        : node instanceof Set
+          ? new Set()
+          : Object.getPrototypeOf(node) === null
+            ? Object.create(null)
+            : {}
+    copies.set(node, shell)
+  }
+  const resolve = (v: unknown): unknown => {
+    const inner = peelAllReadonly(v).value
+    return inner != null && typeof inner === 'object' ? (copies.get(inner) ?? inner) : inner
+  }
+  for (const [node, copy] of copies) {
+    if (node instanceof Map) {
+      for (const [k, v] of node) (copy as Map<unknown, unknown>).set(resolve(k), resolve(v))
+    } else if (node instanceof Set) {
+      for (const item of node) (copy as Set<unknown>).add(resolve(item))
+    } else {
+      const isArr = Array.isArray(node)
+      for (const key of Reflect.ownKeys(node)) {
+        if (isArr && key === 'length') continue
+        const desc = Reflect.getOwnPropertyDescriptor(node, key)
+        if (!desc) continue
+        Object.defineProperty(copy, key, 'value' in desc ? { ...desc, value: resolve(desc.value) } : desc)
+      }
+    }
+  }
+  return resolve(root)
+}
+
+function unwrapMap(value: Map<unknown, unknown>, state: WeakMap<object, object | typeof CYCLE_DETECTED>): Map<unknown, unknown> {
   let copy: Map<unknown, unknown> | undefined
   for (const [key, item] of value) {
-    const nextKey = unwrap(key, seen)
-    const next = unwrap(item, seen)
+    const nextKey = unwrap(key, state)
+    const next = unwrap(item, state)
     if (next === item && nextKey === key) continue
     copy ??= new Map(value)
     if (nextKey !== key) copy.delete(key)
@@ -423,11 +599,11 @@ function unwrapMap(value: Map<unknown, unknown>, seen: WeakMap<object, object>):
   return copy ?? value
 }
 
-function unwrapSet(value: Set<unknown>, seen: WeakMap<object, object>): Set<unknown> {
+function unwrapSet(value: Set<unknown>, state: WeakMap<object, object | typeof CYCLE_DETECTED>): Set<unknown> {
   let changed = false
   const nextItems: unknown[] = []
   for (const item of value) {
-    const next = unwrap(item, seen)
+    const next = unwrap(item, state)
     nextItems.push(next)
     if (next !== item) changed = true
   }

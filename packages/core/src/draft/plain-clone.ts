@@ -1,4 +1,4 @@
-import { isPatchable } from './patch'
+import { isPatchable, peelDraft } from './patch'
 import { peelReadonly } from './readonly'
 
 /**
@@ -48,6 +48,7 @@ function collect(node: unknown, known: Set<object>): void {
  * must not, or a later mutation of the caller's value would change the store.
  */
 function share(node: unknown, known: Set<object>, seen: WeakMap<object, unknown>): unknown {
+  node = peelDraft(node)
   if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') node = peelReadonly(node)
   if (node === null || typeof node !== 'object') return node
   if (known.has(node)) return node
@@ -99,8 +100,9 @@ function share(node: unknown, known: Set<object>, seen: WeakMap<object, unknown>
  * Primitives return before `keep` is walked.
  */
 export function cloneExternal<V>(value: V, keep: unknown): V {
-  const raw = (typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production' ? peelReadonly(value) : value
-  if (raw === null || typeof raw !== 'object') return raw
+  let raw: unknown = peelDraft(value)
+  if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') raw = peelReadonly(raw)
+  if (raw === null || typeof raw !== 'object') return raw as V
   const known = new Set<object>()
   collect(keep, known)
   return share(raw, known, new WeakMap()) as V
