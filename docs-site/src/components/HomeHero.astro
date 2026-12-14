@@ -1,4 +1,6 @@
 ---
+import Icon from "@cloudflare/nimbus-docs/components/Icon.astro";
+import { config } from "virtual:nimbus/config";
 import { languagePath, pageLanguage } from "@/lib/language";
 const language = pageLanguage(Astro.url.pathname);
 const english = language === "en";
@@ -33,6 +35,12 @@ const english = language === "en";
           <a href={languagePath("/examples", language)} class="sf-hero__btn sf-hero__btn--ghost">
             {english ? "Examples" : "场景示例"}
           </a>
+          {config.github && (
+            <a href={config.github} target="_blank" rel="noopener noreferrer" class="sf-hero__btn sf-hero__btn--ghost sf-hero__btn--github">
+              <Icon name="ph:github-logo" class="w-4 h-4" />
+              <span>GitHub</span>
+            </a>
+          )}
         </div>
 
         <div class="sf-hero__install">
@@ -230,6 +238,9 @@ const english = language === "en";
   .sf-hero__btn--ghost:hover {
     color: var(--nb-foreground);
     background: var(--nb-muted);
+  }
+  .sf-hero__btn--github {
+    gap: 6px;
   }
   .sf-hero__install {
     display: inline-flex;

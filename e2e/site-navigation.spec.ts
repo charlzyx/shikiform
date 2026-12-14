@@ -64,3 +64,28 @@ test('the docs layout exposes the outline and the example page links named Hooks
   const toc = page.locator('nav[aria-label*="目录"], aside')
   await expect(toc.getByRole('link', { name: 'useField', exact: true }).first()).toBeVisible()
 })
+
+test('header, homepage hero, and doc edit link expose the GitHub repository', async ({ page }) => {
+  const repoUrl = 'https://github.com/charlzyx/shikiform'
+  await page.goto('/')
+  await expect(page.locator('header').getByRole('link', { name: 'GitHub', exact: true })).toHaveAttribute('href', repoUrl)
+  await expect(page.locator('main').getByRole('link', { name: 'GitHub', exact: true })).toHaveAttribute('href', repoUrl)
+
+  await page.goto('/guide/quick-start')
+  await expect(page.locator('header').getByRole('link', { name: 'GitHub', exact: true })).toHaveAttribute('href', repoUrl)
+  await expect(page.getByRole('link', { name: '在 GitHub 上编辑此页', exact: true })).toHaveAttribute(
+    'href',
+    `${repoUrl}/edit/main/docs-site/src/content/docs/guide/quick-start.mdx`,
+  )
+
+  await page.goto('/en/guide/quick-start')
+  await expect(page.getByRole('link', { name: 'Edit this page', exact: true })).toHaveAttribute(
+    'href',
+    `${repoUrl}/edit/main/docs-site/src/content/docs/en/guide/quick-start.mdx`,
+  )
+
+  await page.setViewportSize({ width: 375, height: 812 })
+  await expect(page.locator('header').getByRole('link', { name: 'GitHub', exact: true })).toBeInViewport({ ratio: 1 })
+  const headerOverflow = await page.locator('header').evaluate((el) => el.scrollWidth > el.clientWidth)
+  expect(headerOverflow).toBe(false)
+})

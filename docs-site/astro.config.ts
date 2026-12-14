@@ -18,6 +18,8 @@ const nimbusConfig = defineNimbusConfig({
   title: "ShikiForm",
   description: "一个无 UI 的表单引擎：draft + $ 状态写联动，Headless React Hooks 接任意 UI 组件库。",
   locale: "zh-CN",
+  github: "https://github.com/charlzyx/shikiform",
+  editPattern: "https://github.com/charlzyx/shikiform/edit/main/docs-site/{path}",
   socialImageAlt: "ShikiForm documentation preview",
   // The home page leads the sidebar; every other page joins it automatically.
   sidebar: {
