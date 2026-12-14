@@ -188,13 +188,13 @@ describe('1. useWatch Zombie Child safety, empty-deps upgrade, and invalid argum
     }
 
     function UndefinedArg() {
-      const bad = useWatch((form as any).$value)
+      const bad = useWatch(undefined as any)
       return <span>{String(bad)}</span>
     }
     expectUsageError(<UndefinedArg />, /useWatch\(undefined\).*form\.\$value/i)
 
     function UndefinedCurriedArg() {
-      const bad = useWatch<Values>()((form as any).$value)
+      const bad = useWatch<Values>()(undefined as any)
       return <span>{String(bad)}</span>
     }
     expectUsageError(<UndefinedCurriedArg />, /useWatch\(undefined\)/i)
@@ -212,12 +212,28 @@ describe('1. useWatch Zombie Child safety, empty-deps upgrade, and invalid argum
     expectUsageError(<MissingSecondArg />, /useWatch\(form, select\) expected a selector function/i)
 
     function TypedUndefinedArg() {
-      const bad = F.useWatch((form as any).$value)
+      const bad = F.useWatch(undefined as any)
       return <span>{String(bad)}</span>
     }
     expectUsageError(<TypedUndefinedArg />, /useWatch\(form, select\) expected a selector function/i)
 
-    expectUsageError(<Watch select={(form as any).$value}>{() => null}</Watch>, /useWatch\(undefined\)/i)
+    expectUsageError(<Watch select={undefined as any}>{() => null}</Watch>, /useWatch\(undefined\)/i)
+
+    // In production (where dev-only FormEngine.prototype.$value getter returns undefined / is DCE'd),
+    // `useWatch((form as any).$value)` still throws ShikiUsageError pointing to `form.$value`.
+    vi.stubEnv('NODE_ENV', 'production')
+    function ProdFormDollarValue() {
+      const bad = useWatch((form as any).$value)
+      return <span>{String(bad)}</span>
+    }
+    expect(() =>
+      renderToString(
+        <Form form={form}>
+          <ProdFormDollarValue />
+        </Form>,
+      ),
+    ).toThrow(/useWatch\(undefined\).*form\.\$value/i)
+    vi.unstubAllEnvs()
   })
 })
 
