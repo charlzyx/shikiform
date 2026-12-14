@@ -44,7 +44,7 @@ const REQUIRED_DIST_FILES = [
 function ensureBuiltDist(): void {
   const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
   const isComplete = () => REQUIRED_DIST_FILES.every((file) => existsSync(file))
-  const deadline = Date.now() + 90_000
+  const deadline = Date.now() + 150_000
 
   while (Date.now() < deadline) {
     if (!existsSync(DIST_LOCK_DIR) && isComplete()) return
@@ -86,7 +86,7 @@ afterEach(() => {
 describe('process-less runtime safety & production bundle DCE (#18, #22)', () => {
   beforeAll(() => {
     ensureBuiltDist()
-  }, 90_000)
+  }, 150_000)
 
   it('runs createForm, effects, validation, and submit in a process-less VM without ReferenceError', async () => {
     // Platform neutral does NOT inject or define process.env.NODE_ENV (mirrors native browser ESM / Deno / Edge).

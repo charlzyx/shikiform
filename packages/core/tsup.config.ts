@@ -45,7 +45,6 @@ function devNodeEnvPlugin(): EsbuildPlugin {
 const shared: Options = {
   entry: ['src/index.ts', 'src/internal.ts'],
   clean: false,
-  outDir: 'dist',
   sourcemap: true,
   splitting: true,
   treeshake: true,
@@ -55,15 +54,24 @@ const shared: Options = {
 }
 
 export default defineConfig((options) => {
-  if (!options.watch) rmSync('dist', { recursive: true, force: true })
+  const outDir = options.outDir ?? 'dist'
+  const isDtsOnly = Boolean(
+    (options as { dtsOnly?: boolean }).dtsOnly ||
+      (typeof options.dts === 'object' && options.dts?.only),
+  )
+  if (!options.watch) rmSync(outDir, { recursive: true, force: true })
+  const defaultBuild: Options = {
+    ...shared,
+    outDir,
+    format: ['esm', 'cjs'],
+    dts: options.dts ?? true,
+  }
+  if (isDtsOnly) return [defaultBuild]
   return [
+    defaultBuild,
     {
       ...shared,
-      format: ['esm', 'cjs'],
-      dts: true,
-    },
-    {
-      ...shared,
+      outDir,
       format: ['esm'],
       dts: false,
       outExtension: () => ({ js: '.dev.js' }),

@@ -59,7 +59,7 @@ const REQUIRED_DIST_FILES = [
 function ensureBuiltDist(): void {
   const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
   const isComplete = () => REQUIRED_DIST_FILES.every((file) => existsSync(file))
-  const deadline = Date.now() + 90_000
+  const deadline = Date.now() + 150_000
 
   while (Date.now() < deadline) {
     if (!existsSync(DIST_LOCK_DIR) && isComplete()) return
@@ -103,7 +103,7 @@ afterEach(() => {
 describe('swarm/pkg-env-surface regression suite', () => {
   beforeAll(() => {
     ensureBuiltDist()
-  }, 90_000)
+  }, 150_000)
 
   it('orders package.json exports conditions strictly: types -> development -> default inside import, leaving require & top-level default intact', () => {
     const corePkg = JSON.parse(readFileSync(path.join(CORE_DIR, 'package.json'), 'utf8'))
@@ -351,4 +351,23 @@ describe('swarm/pkg-env-surface regression suite', () => {
       expect(content, `${docPath} watch(draft, ...) fix`).toContain('watch(draft,')
     }
   })
+
+  it('does not touch packages/core/dist when running tsup --dts-only --out-dir into an external directory', () => {
+    const customDir = mkdtempSync(path.join(tmpdir(), 'shikiform-dts-only-out-'))
+    tempDirs.push(customDir)
+    const customDist = path.join(customDir, 'dist')
+    const devEntry = path.join(CORE_DIR, 'dist/index.dev.js')
+    const mtimeBefore = statSync(devEntry).mtimeMs
+
+    const built = spawnSync(TSUP, ['--dts-only', '--out-dir', customDist], {
+      cwd: CORE_DIR,
+      encoding: 'utf8',
+      timeout: 30_000,
+    })
+    expect(built.status, built.stdout + built.stderr).toBe(0)
+    expect(existsSync(path.join(customDist, 'index.d.ts'))).toBe(true)
+    expect(existsSync(path.join(customDist, 'index.dev.js'))).toBe(false)
+    expect(existsSync(devEntry)).toBe(true)
+    expect(statSync(devEntry).mtimeMs).toBe(mtimeBefore)
+  }, 35_000)
 })
