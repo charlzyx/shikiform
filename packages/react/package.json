@@ -1,6 +1,6 @@
 {
   "name": "@shikiform/react",
-  "version": "0.9.1",
+  "version": "0.9.2",
   "license": "MIT",
   "description": "Headless React bindings for ShikiForm. Re-exports @shikiform/core.",
   "homepage": "https://shikiform.pages.dev",
@@ -52,7 +52,7 @@
     "access": "public"
   },
   "dependencies": {
-    "@shikiform/core": "0.9.1"
+    "@shikiform/core": "0.9.2"
   },
   "peerDependencies": {
     "react": "^16.8.0 || ^17 || ^18 || ^19"
