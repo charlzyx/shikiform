@@ -1,0 +1,19 @@
+packages/core/src/engine/writes.ts
+  s_ba5af1cd8eefc6::t_d871563e1fa3ac 12,22,60,62-64,163-170,187-208,249-265,267-270,272-275,282-291,308-309,319-330,332-343,345-352,354-359,447,451-461,470-472,474-475,481,484,509-524,527-529,542-572,588,598-600,603-610,629,634-646
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8-2612112101.123",
+  "base_commit_sha": "ba5ebd1e99e21ea8806ac1afa0bf3ccec3d8f0b2",
+  "prompts": {},
+  "sessions": {
+    "s_ba5af1cd8eefc6": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "f9c8cfb2-ac89-4e1d-825a-869a3e7a11fe",
+        "model": "gemini-4-carbon-medium"
+      },
+      "human_author": "charlzyx <charlzyx@qq.com>"
+    }
+  }
+}
