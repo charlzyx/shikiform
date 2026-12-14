@@ -365,7 +365,9 @@ export class Validator {
     return task.then((result) => {
       // Submit retries its full snapshot. A scoped or on-change check still owes this field its new verdict.
       if (!result && !submitSignal && field.rules !== activeRules && field.asyncSeq === seq && live()) {
-        return this.validateOne(path, field, values, undefined, warnings, deferFlush)
+        const latest = this.store.values
+        const next = field.path === path && deepEqual(getAt(values, path), getAt(latest, path)) ? values : latest
+        return this.validateOne(field.path, field, next, undefined, warnings, deferFlush)
       }
       return result
     })
@@ -382,9 +384,7 @@ export class Validator {
     const cancel = () => ac.abort()
     submitSignal?.addEventListener('abort', cancel, { once: true })
     this.inflight.add(task)
-    const drop = () => {
-      this.inflight.delete(task)
-    }
+    const drop = () => { this.inflight.delete(task) }
     signal.addEventListener('abort', drop, { once: true })
     const cleanup = () => {
       submitSignal?.removeEventListener('abort', cancel)
@@ -603,10 +603,7 @@ export class Validator {
       this.store.setExternalErrors(field, messages.slice())
       this.afterErrorChange(path, false)
     }
-    if (!scheduler.flushing) {
-      scheduler.enqueueFromDirty()
-      scheduler.flush()
-    }
+    if (!scheduler.flushing) { scheduler.enqueueFromDirty(); scheduler.flush() }
   }
 
   /** Drop external messages on `path`, its ancestors (root included) and descendants. Called when a value changes. */
@@ -644,10 +641,11 @@ export class Validator {
     })
   }
 
-  private clearSchemaMessages(path?: string): void {
+  clearSchemaMessages(path?: string, deferFlush = false): void {
+    if (!this.schemaByPath.size) return
     const next = new Map(this.schemaByPath)
     for (const key of [...next.keys()]) if (!path || key === path || key.startsWith(path + '.')) next.delete(key)
-    this.applySchemaMap(next)
+    this.applySchemaMap(next, false, deferFlush)
   }
 
   private afterErrorChange(path: string, flush = true): void {
@@ -655,10 +653,7 @@ export class Validator {
     notifier.bumpPath(path)
     this.markChain(path, 'errors')
     scheduler.bumpMeta()
-    if (flush && !scheduler.flushing) {
-      scheduler.enqueueFromDirty()
-      scheduler.flush()
-    }
+    if (flush && !scheduler.flushing) { scheduler.enqueueFromDirty(); scheduler.flush() }
   }
 
   /** `$errors` / `$warnings` of `path` and its descendants (all fields for the root). */

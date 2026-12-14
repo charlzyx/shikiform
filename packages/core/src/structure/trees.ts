@@ -68,10 +68,14 @@ export class TreeOps {
   }
 
   /** Registered trees, including roots from `options.trees`. */
-  entries(): Record<string, { childrenKey: string; rowKey: string }> {
-    const out: Record<string, { childrenKey: string; rowKey: string }> = {}
+  entries(): Record<string, { childrenKey: string; rowKey: string; canMove?: TreeConfig['canMove'] }> {
+    const out: Record<string, { childrenKey: string; rowKey: string; canMove?: TreeConfig['canMove'] }> = {}
     for (const [path, cfg] of this.trees) {
-      out[path] = { childrenKey: cfg.childrenKey, rowKey: cfg.rowKey }
+      out[path] = {
+        childrenKey: cfg.childrenKey,
+        rowKey: cfg.rowKey,
+        ...(cfg.canMove ? { canMove: cfg.canMove } : {}),
+      }
     }
     return out
   }

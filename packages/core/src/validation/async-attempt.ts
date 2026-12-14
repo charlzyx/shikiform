@@ -20,6 +20,7 @@ export class AsyncAttempts {
   private timers = new Map<FieldModel, ReturnType<typeof setTimeout>>()
   private queued = new Map<FieldModel, { own?: (path: string) => void }>()
   private replacedFields = new Map<FieldModel, unknown>()
+  private recheckedAt = new WeakMap<FieldModel, unknown>()
 
   constructor(private readonly host: AsyncAttemptHost) {}
 
@@ -33,7 +34,7 @@ export class AsyncAttempts {
       this.queued.delete(field)
       if (!settled || !check || this.host.store.get(field.path) !== field) return
       if (check.own) check.own(field.path)
-      else this.onEdit(field.path)
+      else if (this.recheckedAt.get(field) !== this.host.store.values) this.onEdit(field.path)
     })
   }
 
@@ -49,12 +50,20 @@ export class AsyncAttempts {
     return this.timers.has(field) || field.validating || field.warningValidating
   }
 
+  private needsRecheck(field: FieldModel): boolean {
+    return this.hasPending(field) || shownErrors(field).length > 0
+  }
+
   noteReplacement(path: string, before: unknown): void {
     const { store } = this.host
+    const self = store.get(path)
+    if (self && this.needsRecheck(self) && !this.replacedFields.has(self)) {
+      this.replacedFields.set(self, getAt(before, path))
+    }
     if (path && !store.parents.has(path)) return
     const prefix = path ? path + '.' : ''
     for (const field of store.fields.values()) {
-      if (!this.hasPending(field) || field.path === path || !field.path.startsWith(prefix) || this.replacedFields.has(field)) continue
+      if (!this.needsRecheck(field) || field.path === path || !field.path.startsWith(prefix) || this.replacedFields.has(field)) continue
       this.replacedFields.set(field, getAt(before, field.path))
     }
   }
@@ -67,7 +76,10 @@ export class AsyncAttempts {
     const { store } = this.host
     for (const [field, before] of replaced) {
       const { path } = field
-      if (store.get(path) === field && this.hasPending(field) && !deepEqual(before, getAt(store.values, path))) this.onEdit(path)
+      if (store.get(path) === field && this.needsRecheck(field) && !deepEqual(before, getAt(store.values, path))) {
+        this.recheckedAt.set(field, store.values)
+        this.onEdit(path)
+      }
     }
   }
 

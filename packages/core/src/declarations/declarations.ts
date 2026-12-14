@@ -1,4 +1,5 @@
 import { asOptions, toEnumBinding, type EnumBinding, type EnumOption } from '../enum/enum-source'
+import { arrayIndex, hasArrayIndex } from '../shared/dense-array'
 import { hasOwn } from '../shared/has-own'
 import { normalizePath, parentPath } from '../shared/path'
 import { FLAG_NAMES, type FlagName } from '../state/flags'
@@ -8,54 +9,50 @@ import type { Notifier } from '../state/notifier'
 import type { FieldSpec, ValidateTrigger } from '../types'
 import { normalizeRules, type Rule, type RulesInput } from '../validation/rules'
 import type { Validator } from '../validation/validator'
-import { expandTemplate, isTemplatePath, rulesFromSpec, templateMatches } from './templates'
+import {
+  arrayLengthAt,
+  compareTemplateSpecificity,
+  createJsxLease,
+  createTemplateEntry,
+  expandTemplate,
+  isJsxLease,
+  isTemplatePath,
+  JSX_LEASE,
+  leaseHasState,
+  reduceJsxLeases,
+  rulesFromSpec,
+  shallowSame,
+  singlePath,
+  templateMatches,
+  type JsxLease,
+  type JsxLeaseToken,
+  type TemplateEntry,
+} from './templates'
 
-interface TemplateEntry {
-  pattern: string
-  spec: FieldSpec
-  /** Single `*` with no numeric literal prefix segments → incremental O(Δ) length tracking. */
-  single?: { prefixParts: string[]; prefix: string; suffix: string; lastLen: number }
-  /** Multi-wildcard or indexed-prefix templates track their live expanded paths. */
-  livePaths?: Set<string>
-  initialized: boolean
-  /** Models that already received this template entry. */
-  applied: WeakSet<FieldModel>
-  /** Cached normalized rules / UI / enum for this template spec. */
-  rules?: Rule[]
-  ui?: Partial<Record<UiKey, unknown>>
-  uiKeys?: UiKey[]
-  enumReady?: boolean
-  enumBinding?: EnumBinding
-  enumOptions?: EnumOption[]
-}
+export type { JsxLeaseToken }
 
 export type RegisterSpec = FieldSpec & {
-  trigger?: ValidateTrigger[]
-  validator?: Rule['validator']
-  warning?: Rule['validator']
-  rules?: RulesInput
-  /** Internal: JSX `<Field visible readOnly …>` mount flags; applied without recording an exact schema declaration. */
-  jsx?: boolean
+  trigger?: ValidateTrigger[]; validator?: Rule['validator']; warning?: Rule['validator']
+  rules?: RulesInput; jsx?: boolean
 }
 
 /**
- * Where a field's configuration comes from, and which source wins.
- *
  * Precedence for `rules` / `required`: reaction (`$rules`, `$required`) > JSX mount (lease) >
  * exact declaration (`fields`, `registerField`) > item template (`rows.*.name`).
- * A JSX lease is released on unmount and the lower source is restored.
- * Template instances follow the current array indexes. An exact declaration is path-scoped: it never moves with
- * a row. When an array / tree change moves the row away, the moved model is stripped of it and the declaration is
- * re-applied to whatever row now sits on the path; when the path is empty it goes dormant and revives later (#8).
- * Per-row settings that follow the row are wildcard templates (`rows.*.x`) or `reaction.each`.
+ * Exact declarations stay on their path across moves and go dormant while their slot is absent (#8).
  */
 export class Declarations {
   /** Item templates (`rows.*.name`). Expanded onto every current index. */
   private itemTemplates: TemplateEntry[] = []
-  /** Flags-only declarations whose wildcard row is currently absent. No live validation state. */
+  private templateSeq = 0
+  /** Active per-mount JSX leases on each field model. */
+  private jsxLeases = new WeakMap<FieldModel, JsxLease[]>()
+  /** Declarations whose exact row or container is currently absent. */
   private dormantDeclarations = new Map<string, FieldSpec>()
-  /** Moved models that lost an exact declaration; their built-in messages are recomputed after the restructure. */
+  /** Moved models that lost an exact declaration or stale template; their messages are recomputed after restructure. */
   private strippedPaths = new Set<string>()
+  /** Moved models whose stripped rules carried a field-level Standard Schema. */
+  private strippedSchemaPaths = new Set<string>()
   /** Paths vacated or dropped during reindex that may need templates re-applied when occupied again. */
   private recheckPaths = new Set<string>()
   /** Hooked by FormEngine so `fields.x.enum: EnumSource | EnumBinding` triggers async loading. */
@@ -70,7 +67,7 @@ export class Declarations {
   ) {
     store.onCreate = (path) => {
       const declaration = this.dormantDeclarations.get(path)
-      if (declaration) {
+      if (declaration && this.canRevive(path)) {
         this.dormantDeclarations.delete(path)
         this.registerField(path, declaration)
       }
@@ -102,9 +99,12 @@ export class Declarations {
       }
       for (const { from, model } of moved) {
         if (model.computed || store.own(model.path, 'omit') === true) skipChanged = true
-        if (!model.declaration) continue
-        this.dormantDeclarations.set(from, model.declaration)
-        this.stripDeclaration(model)
+        const tplChanged = this.templateMembershipChanged(from, model)
+        if (model.declaration) {
+          this.dormantDeclarations.set(from, model.declaration)
+          this.stripDeclaration(model)
+        }
+        if (tplChanged) this.stripTemplate(model)
       }
       if (skipChanged) store.skipVersion += 1
       if (this.itemTemplates.length && (dropped.length || moved.length)) {
@@ -121,13 +121,25 @@ export class Declarations {
     store.onRestructure = () => this.applyItemTemplates()
   }
 
+  private templateMembershipChanged(from: string, model: FieldModel): boolean {
+    for (const tpl of this.itemTemplates) {
+      const had = tpl.applied.has(model) || templateMatches(tpl.pattern, from)
+      if (had !== templateMatches(tpl.pattern, model.path)) return true
+    }
+    return false
+  }
+
   /** Remove what an exact declaration put on a model that moved off the declared path. Lower layers refill it. */
   private stripDeclaration(field: FieldModel): void {
     const spec = field.declaration!
     field.declaration = undefined
     if (field.declaredRules !== undefined) {
+      const hadSchema = !field.rulesFromEffect && field.jsxRules === undefined && field.rules.some((rule) => rule.schema)
       field.declaredRules = undefined
-      if (!field.rulesFromEffect && field.jsxRules === undefined) this.validator.setRules(field, [])
+      if (!field.rulesFromEffect && field.jsxRules === undefined) {
+        this.validator.setRules(field, [])
+        if (hadSchema) this.strippedSchemaPaths.add(field.path)
+      }
     }
     if (field.declaredRequired !== undefined) {
       field.declaredRequired = undefined
@@ -155,13 +167,51 @@ export class Declarations {
     this.strippedPaths.add(field.path)
   }
 
-  /** Re-register dormant exact declarations whose parent value exists again. */
+  /** Remove template-derived state from a moved model whose matching template set changed. */
+  private stripTemplate(field: FieldModel): void {
+    field.templateApplied = false
+    if (!field.rulesFromEffect && field.declaredRules === undefined && field.jsxRules === undefined && field.rules.length) {
+      if (field.rules.some((rule) => rule.schema)) this.strippedSchemaPaths.add(field.path)
+      this.validator.setRules(field, [])
+    }
+    if (!field.requiredFromEffect && field.declaredRequired === undefined && field.jsxRequired === undefined && field.required) {
+      this.store.setRequired(field, false)
+    }
+    const cleared: FlagName[] = []
+    for (const name of FLAG_NAMES) {
+      if (field.declaration?.[name] !== undefined || field.flags[name].declared === undefined) continue
+      field.flags[name].declared = undefined
+      cleared.push(name)
+    }
+    if (cleared.length) this.validator.noteFlags(field.path, cleared)
+    if (!field.enumFromEffect && field.jsxEnum === undefined && field.declaration?.enum === undefined && (field.enumOptions !== undefined || field.enumLoading)) {
+      this.onDiscardedEnumLoad?.(field)
+      this.store.setEnumOptions(field, undefined)
+    }
+    if (field.uiDeclared) {
+      const exactUi = field.declaration ? normalizeUiSpec(field.declaration, `fields['${field.path}']`) : undefined
+      field.uiDeclared = exactUi && Object.keys(exactUi).length ? exactUi : undefined
+    }
+    for (const tpl of this.itemTemplates) tpl.applied.delete(field)
+    this.strippedPaths.add(field.path)
+  }
+
+  private canRevive(path: string): boolean {
+    const parent = parentPath(path)
+    const container = parent ? this.store.getValue(parent) : this.store.values
+    if (container == null || typeof container !== 'object') return false
+    if (Array.isArray(container)) {
+      const idx = arrayIndex(parent ? path.slice(parent.length + 1) : path)
+      return idx !== undefined && hasArrayIndex(container, idx)
+    }
+    return true
+  }
+
+  /** Re-register dormant exact declarations whose parent value (and array index, if in an array) exists again. */
   reviveDormant(): void {
     if (!this.dormantDeclarations.size) return
     for (const [path, declaration] of [...this.dormantDeclarations]) {
-      const parent = parentPath(path)
-      const container = parent ? this.store.getValue(parent) : this.store.values
-      if (container == null || typeof container !== 'object') continue
+      if (!this.canRevive(path)) continue
       this.dormantDeclarations.delete(path)
       this.registerField(path, declaration)
     }
@@ -171,18 +221,29 @@ export class Declarations {
     path = normalizePath(path)
     if (isTemplatePath(path)) {
       const index = this.itemTemplates.findIndex((tpl) => tpl.pattern === path)
-      const entry = createTemplateEntry(path, spec, index >= 0 ? this.itemTemplates[index] : undefined)
+      const prev = index >= 0 ? this.itemTemplates[index] : undefined
+      const entry = createTemplateEntry(path, spec, prev?.order ?? ++this.templateSeq, prev)
       if (index >= 0) this.itemTemplates[index] = entry
       else this.itemTemplates.push(entry)
+      for (const other of this.itemTemplates) {
+        if (other !== entry && compareTemplateSpecificity(entry, other) < 0) {
+          other.applied = new WeakSet()
+          other.initialized = false
+        }
+      }
       this.applyItemTemplates()
       return
     }
     const field = this.store.ensure(path)
     // Undefined options are no-ops here, just as in applyFieldFlags below.
     if (!spec.jsx) {
-      field.declaration = {
-        ...field.declaration,
-        ...Object.fromEntries(Object.entries(spec).filter(([, value]) => value !== undefined)),
+      const cleaned = Object.fromEntries(Object.entries(spec).filter(([, value]) => value !== undefined))
+      if (Object.keys(cleaned).length > 0 && this.dormantDeclarations.has(path)) {
+        const dormant = this.dormantDeclarations.get(path)!
+        this.dormantDeclarations.delete(path)
+        field.declaration = { ...dormant, ...field.declaration, ...cleaned }
+      } else if (Object.keys(cleaned).length > 0 || field.declaration !== undefined) {
+        field.declaration = { ...field.declaration, ...cleaned }
       }
     }
     this.applyFieldFlags(field, spec, 'explicit')
@@ -202,85 +263,165 @@ export class Declarations {
     }
   }
 
-  mountJsxField(path: string, spec: FieldSpec = {}): FieldModel {
+  mountJsxField(path: string, spec: FieldSpec = {}): JsxLeaseToken {
+    path = normalizePath(path)
     const field = this.store.ensure(path)
-    if (spec.required !== undefined || spec.rules !== undefined) field.jsxActive = true
-    this.applyFieldFlags(field, { ...spec, jsx: true }, 'explicit')
-    const rules = rulesFromSpec(spec, field.rules, `<Field name="${path}">`)
-    if (rules && !field.rulesFromEffect) {
-      field.jsxRules = rules.slice()
-      this.validator.setRules(field, rules)
+    let list = this.jsxLeases.get(field)
+    if (!list) this.jsxLeases.set(field, (list = []))
+    const prev = (spec as Record<symbol, unknown>)[JSX_LEASE]
+    let lease: JsxLease
+    if (isJsxLease(prev) && prev.field === field) {
+      lease = prev
+      if (!list.includes(lease)) list.push(lease)
+    } else {
+      lease = createJsxLease(field)
+      list.push(lease)
     }
-    if (spec.required !== undefined && !field.requiredFromEffect) {
-      field.jsxRequired = spec.required
-      if (this.store.setRequired(field, spec.required)) {
-        this.notifier.bumpPath(path)
-      }
+    const reg = spec as RegisterSpec
+    if (reg.trigger) field.triggers = reg.trigger
+    if (spec.asyncDebounceMs !== undefined) field.asyncDebounceMs = spec.asyncDebounceMs
+    if (spec.enum && !field.enumFromEffect && field.jsxEnum === undefined) {
+      const binding = toEnumBinding(spec.enum)
+      if (binding) this.onDeclaredEnum?.(field.path, binding)
+      else this.store.setEnumOptions(field, asOptions(spec.enum) ?? [])
     }
-    return field
+    const rules = rulesFromSpec(reg, field.declaredRules ?? field.rules, `<Field name="${path}">`)
+    lease.rules = rules ? rules.slice() : undefined
+    lease.required = spec.required
+    lease.flags = {}
+    for (const name of FLAG_NAMES) {
+      if (typeof spec[name] === 'boolean') lease.flags[name] = spec[name]
+    }
+    if (!leaseHasState(lease)) {
+      const idx = list.indexOf(lease)
+      if (idx >= 0) list.splice(idx, 1)
+    }
+    this.syncJsxLeases(field, true)
+    return lease
+  }
+
+  mountJsxFlags(path: string, spec: Pick<FieldSpec, FlagName> = {}): JsxLeaseToken {
+    const prev = (spec as Record<symbol, unknown>)[JSX_LEASE]
+    const next: Record<PropertyKey, unknown> = { visible: spec.visible, disabled: spec.disabled, readOnly: spec.readOnly, omit: spec.omit }
+    if (prev !== undefined) next[JSX_LEASE] = prev
+    return this.mountJsxField(path, next as FieldSpec)
   }
 
   /**
-   * Restore declared rules after a JSX `<Field>` unmounts. The sync preview strips custom validators, and the
-   * one queued managed pass runs them once; a throw or rejection lands as a message (#7).
+   * Restore lower layers after a JSX `<Field>` unmounts. When another overlapping lease still owns validation
+   * or flags on the same model, only the released lease is removed and remaining leases stay active.
    */
   releaseJsxField(path: string, lease?: unknown): void {
+    path = normalizePath(path)
+    let field: FieldModel | undefined
+    if (isJsxLease(lease)) {
+      field = lease.field
+      if (this.store.get(field.path) !== field) return
+      const list = this.jsxLeases.get(field)
+      if (list) {
+        const idx = list.indexOf(lease)
+        if (idx >= 0) list.splice(idx, 1)
+      }
+    } else {
+      field = lease !== undefined ? (lease as FieldModel) : this.store.get(path)
+      if (!field || this.store.get(field.path) !== field) return
+      this.jsxLeases.delete(field)
+    }
+    this.syncJsxLeases(field, false)
+  }
+
+  /** Drop one JSX flag lease (or all JSX flags when `lease` is omitted) and keep any remaining active leases. */
+  releaseJsxFlags(path: string, lease?: unknown): void {
+    path = normalizePath(path)
+    if (isJsxLease(lease)) {
+      const field = lease.field
+      if (this.store.get(field.path) !== field) return
+      lease.flags = {}
+      if (!leaseHasState(lease)) {
+        const list = this.jsxLeases.get(field)
+        const idx = list ? list.indexOf(lease) : -1
+        if (list && idx >= 0) list.splice(idx, 1)
+      }
+      this.syncJsxLeases(field, false)
+      return
+    }
     const field = lease !== undefined ? (lease as FieldModel) : this.store.get(path)
     if (!field || this.store.get(field.path) !== field) return
-    path = field.path
-    const restoreRules = field.jsxRules !== undefined
-    const restoreRequired = field.jsxRequired !== undefined
-    field.jsxActive = false
-    this.clearJsxFlags(field)
-    field.jsxRules = undefined
-    field.jsxRequired = undefined
-    if (restoreRules && !field.rulesFromEffect) {
-      const template = this.templateSpec(path)
-      const next =
-        field.declaredRules !== undefined
-          ? field.declaredRules.slice()
-          : template?.rules !== undefined
-            ? normalizeRules(template.rules, `fields['${path}']`)
-            : []
-      if (this.validator.setRules(field, next)) {
+    const list = this.jsxLeases.get(field)
+    if (list) {
+      for (let i = list.length - 1; i >= 0; i--) {
+        list[i]!.flags = {}
+        if (!leaseHasState(list[i]!)) list.splice(i, 1)
+      }
+    }
+    this.syncJsxLeases(field, false)
+  }
+
+  private syncJsxLeases(field: FieldModel, fromMount: boolean): void {
+    const path = field.path
+    const { rules: nextRules, required: nextRequired, flags: nextFlags } = reduceJsxLeases(this.jsxLeases.get(field) ?? [])
+    const changedFlags: FlagName[] = []
+    for (const name of FLAG_NAMES) {
+      if (field.flags[name].jsx !== nextFlags[name]) {
+        field.flags[name].jsx = nextFlags[name]
+        changedFlags.push(name)
+      }
+    }
+    if (changedFlags.length) this.validator.noteFlags(path, changedFlags)
+    const hadJsxRules = field.jsxRules !== undefined
+    const hadJsxRequired = field.jsxRequired !== undefined
+    field.jsxActive = nextRules !== undefined || nextRequired !== undefined
+    field.jsxRules = nextRules ? nextRules.slice() : undefined
+    field.jsxRequired = nextRequired
+
+    let restored = false
+    let rulesChanged = false
+    let requiredChanged = false
+    let template: FieldSpec | undefined
+    const readTemplate = () => (template ??= this.templateSpec(path) ?? {})
+
+    if (nextRules !== undefined) {
+      if (!field.rulesFromEffect && this.validator.setRules(field, nextRules)) {
+        rulesChanged = true
+        this.notifier.bumpPath(path)
+      }
+    } else if (hadJsxRules && !field.rulesFromEffect) {
+      restored = true
+      const tpl = readTemplate()
+      const fallback = field.declaredRules !== undefined
+        ? field.declaredRules.slice()
+        : tpl.rules !== undefined ? normalizeRules(tpl.rules, `fields['${path}']`) : []
+      if (this.validator.setRules(field, fallback)) {
+        rulesChanged = true
         this.notifier.bumpPath(path)
       }
     }
-    if (restoreRequired && !field.requiredFromEffect) {
-      const template = this.templateSpec(path)
-      const next = field.declaredRequired !== undefined ? field.declaredRequired : (template?.required ?? false)
-      if (this.store.setRequired(field, next)) {
+    if (nextRequired !== undefined) {
+      if (!field.requiredFromEffect && this.store.setRequired(field, nextRequired)) {
+        requiredChanged = true
+        this.notifier.bumpPath(path)
+      }
+    } else if (hadJsxRequired && !field.requiredFromEffect) {
+      restored = true
+      const fallback = field.declaredRequired !== undefined ? field.declaredRequired : (readTemplate().required ?? false)
+      if (this.store.setRequired(field, fallback)) {
+        requiredChanged = true
         this.notifier.bumpPath(path)
       }
     }
-    const owned = (restoreRules && !field.rulesFromEffect) || (restoreRequired && !field.requiredFromEffect)
-    if (!owned) return
+    if (!restored && (fromMount || (!rulesChanged && !requiredChanged))) return
     this.validator.discardInflight(field)
     this.validator.syncRuleMessages(path)
-    queueMicrotask(() => {
-      const current = this.store.get(path)
-      if (!current || current.jsxActive) return
-      this.validator.validateDetached(path)
-    })
-  }
-
-  /** Drop the JSX flag layer (`<Field visible readOnly …>` unmounted) and let the declaration show through. */
-  releaseJsxFlags(path: string, lease?: unknown): void {
-    const field = lease !== undefined ? (lease as FieldModel) : this.store.get(path)
-    if (field && this.store.get(field.path) === field) this.clearJsxFlags(field)
-  }
-
-  private clearJsxFlags(field: FieldModel): void {
-    const cleared: FlagName[] = []
-    for (const name of FLAG_NAMES) {
-      if (field.flags[name].jsx === undefined) continue
-      field.flags[name].jsx = undefined
-      cleared.push(name)
+    if (restored || (rulesChanged && field.rules.some((r) => r.validator || r.schema))) {
+      queueMicrotask(() => {
+        const current = this.store.get(field.path)
+        if (!current || (restored && current.jsxActive)) return
+        this.validator.validateDetached(field.path)
+      })
     }
-    if (cleared.length) this.validator.noteFlags(field.path, cleared)
   }
 
-  /** Declared UI state. An exact declaration replaces per key; a template only fills keys nobody declared. */
+  /** Declared UI state. An exact declaration replaces per key; templates layer in specificity order beneath it. */
   private applyUi(field: FieldModel, spec: FieldSpec, mode: 'explicit' | 'template', cachedUi?: Partial<Record<UiKey, unknown>>, cachedKeys?: UiKey[]): void {
     const ui = cachedUi ?? normalizeUiSpec(spec, `fields['${field.path}']`)
     const keys = cachedKeys ?? (Object.keys(ui) as UiKey[])
@@ -310,8 +451,8 @@ export class Declarations {
         if (binding) this.onDeclaredEnum?.(field.path, binding)
         else this.store.setEnumOptions(field, asOptions(spec.enum) ?? [])
       }
-    } else if (spec.enum && !field.enumFromEffect && field.jsxEnum === undefined && field.declaration?.enum === undefined && field.enumOptions === undefined && !field.enumLoading) {
-      // `rows.*.status: { enum }`: a template fills the enum only where no exact declaration or effect set one.
+    } else if (spec.enum && !field.enumFromEffect && field.jsxEnum === undefined && field.declaration?.enum === undefined) {
+      // `rows.*.status: { enum }`: templates layer in specificity order where no exact declaration or effect set one.
       if (tpl && !tpl.enumReady) {
         tpl.enumReady = true
         tpl.enumBinding = toEnumBinding(spec.enum)
@@ -335,8 +476,8 @@ export class Declarations {
         changed.push(name)
         continue
       }
-      // A template fills a flag only where no exact declaration set one. A reaction layer stays on top.
-      if (mode === 'template' && (field.declaration?.[name] !== undefined || field.flags[name].declared !== undefined)) continue
+      // Templates layer in specificity order where no exact declaration set one. A reaction layer stays on top.
+      if (mode === 'template' && field.declaration?.[name] !== undefined) continue
       if (field.flags[name].declared === value) continue
       field.flags[name].declared = value
       changed.push(name)
@@ -346,13 +487,16 @@ export class Declarations {
 
   /**
    * Copy item templates onto indexes that exist right now, and drop template instances that no longer do.
-   * Exact rules/required keep their models. Other exact declarations (the four flags, UI) go dormant
-   * with their row and are re-registered when it exists again, whether the row left through `setValue` / `reset` or
-   * an array operation (#8).
+   * Exact declarations go dormant when their slot leaves and revive when the slot exists again (#8).
    */
   applyItemTemplates(): void {
     this.reviveDormant()
     this.applyTemplates()
+    if (this.strippedSchemaPaths.size) {
+      const schemaPaths = [...this.strippedSchemaPaths]
+      this.strippedSchemaPaths.clear()
+      for (const path of schemaPaths) this.validator.clearSchemaMessages(path, true)
+    }
     if (!this.strippedPaths.size) return
     const paths = [...this.strippedPaths]
     this.strippedPaths.clear()
@@ -360,8 +504,12 @@ export class Declarations {
       const field = this.store.get(path)
       if (!field) continue
       this.notifier.bumpPath(path)
-      if (field.errors.length) this.validator.syncRuleMessages(path)
+      if (field.errors.length || field.warnings.length) this.validator.syncRuleMessages(path)
     }
+  }
+
+  private orderedTemplates(): TemplateEntry[] {
+    return this.itemTemplates.length > 1 ? [...this.itemTemplates].sort(compareTemplateSpecificity) : this.itemTemplates
   }
 
   private applyTemplates(): void {
@@ -369,10 +517,11 @@ export class Declarations {
       this.recheckPaths.clear()
       return
     }
+    const ordered = this.orderedTemplates()
     const stale: { tpl: TemplateEntry; path: string }[] = []
-    const singleRanges: { tpl: TemplateEntry; start: number; end: number }[] = []
+    const singleRanges = new Map<TemplateEntry, { start: number; end: number }>()
 
-    for (const tpl of this.itemTemplates) {
+    for (const tpl of ordered) {
       if (tpl.single) {
         const len = arrayLengthAt(this.store.values, tpl.single.prefixParts)
         const prevLen = tpl.single.lastLen
@@ -381,7 +530,7 @@ export class Declarations {
           for (let i = len; i < prevLen; i++) stale.push({ tpl, path: singlePath(tpl.single, i) })
         }
         const start = tpl.initialized ? prevLen : 0
-        if (start < len) singleRanges.push({ tpl, start, end: len })
+        if (start < len) singleRanges.set(tpl, { start, end: len })
       } else {
         const prev = tpl.livePaths!
         const next = new Set(expandTemplate(tpl.pattern, this.store.values))
@@ -403,28 +552,27 @@ export class Declarations {
       }
     }
 
-    for (const { tpl, start, end } of singleRanges) {
-      const single = tpl.single!
-      for (let i = start; i < end; i++) this.applyTemplateSpec(singlePath(single, i), tpl)
-    }
-    for (const tpl of this.itemTemplates) {
-      if (!tpl.single) {
+    const candidates = new Set<string>(this.recheckPaths)
+    this.recheckPaths.clear()
+    for (const path of this.strippedPaths) candidates.add(path)
+
+    for (const tpl of ordered) {
+      if (tpl.single) {
+        const range = singleRanges.get(tpl)
+        if (range) {
+          for (let i = range.start; i < range.end; i++) this.applyTemplateSpec(singlePath(tpl.single, i), tpl)
+        }
+        if (candidates.size) {
+          for (const path of candidates) {
+            if (!templateMatches(tpl.pattern, path)) continue
+            const idx = Number(path.split('.')[tpl.single.prefixParts.length])
+            if (idx < tpl.single.lastLen) this.applyTemplateSpec(path, tpl)
+          }
+        }
+      } else {
         for (const path of tpl.livePaths!) this.applyTemplateSpec(path, tpl)
       }
       tpl.initialized = true
-    }
-
-    if (this.recheckPaths.size || this.strippedPaths.size) {
-      const candidates = new Set<string>(this.recheckPaths)
-      this.recheckPaths.clear()
-      for (const path of this.strippedPaths) candidates.add(path)
-      for (const path of candidates) {
-        for (const tpl of this.itemTemplates) {
-          if (!tpl.single || !templateMatches(tpl.pattern, path)) continue
-          const idx = Number(path.split('.')[tpl.single.prefixParts.length])
-          if (idx < tpl.single.lastLen) this.applyTemplateSpec(path, tpl)
-        }
-      }
     }
   }
 
@@ -533,69 +681,14 @@ export class Declarations {
     return out
   }
 
-  /** The most specific template matching `path`. */
+  /** Merged template spec matching `path` in specificity order (more specific wins per key). */
   private templateSpec(path: string): FieldSpec | undefined {
-    let best: FieldSpec | undefined
-    let score = -1
-    for (const tpl of this.itemTemplates) {
+    let merged: FieldSpec | undefined
+    for (const tpl of this.orderedTemplates()) {
       if (!templateMatches(tpl.pattern, path)) continue
-      if (tpl.pattern.length > score) {
-        best = tpl.spec
-        score = tpl.pattern.length
-      }
+      const cleaned = Object.fromEntries(Object.entries(tpl.spec).filter(([, value]) => value !== undefined)) as FieldSpec
+      merged = merged ? { ...merged, ...cleaned } : cleaned
     }
-    return best
+    return merged
   }
-}
-
-function createTemplateEntry(pattern: string, spec: FieldSpec, prev?: TemplateEntry): TemplateEntry {
-  const parts = pattern.split('.')
-  let starIndex = -1
-  let starCount = 0
-  for (let i = 0; i < parts.length; i++) {
-    if (parts[i] === '*') {
-      starIndex = i
-      starCount++
-    }
-  }
-  const prefixParts = starCount === 1 ? parts.slice(0, starIndex) : []
-  const hasNumericPrefix = prefixParts.some((seg) => /^\d+$/.test(seg))
-  const single =
-    starCount === 1 && !hasNumericPrefix
-      ? {
-          prefixParts,
-          prefix: prefixParts.join('.'),
-          suffix: parts.slice(starIndex + 1).join('.'),
-          lastLen: prev?.single?.lastLen ?? 0,
-        }
-      : undefined
-  return {
-    pattern,
-    spec,
-    single,
-    livePaths: single ? undefined : (prev?.livePaths ?? new Set()),
-    initialized: false,
-    applied: new WeakSet(),
-  }
-}
-
-function arrayLengthAt(root: unknown, parts: readonly string[]): number {
-  let node: unknown = root
-  for (const seg of parts) {
-    if (node == null || (typeof node !== 'object' && typeof node !== 'function')) return 0
-    node = (node as Record<string, unknown>)[seg]
-  }
-  return Array.isArray(node) ? node.length : 0
-}
-
-function singlePath(single: NonNullable<TemplateEntry['single']>, index: number): string {
-  const head = single.prefix ? `${single.prefix}.${index}` : String(index)
-  return single.suffix ? `${head}.${single.suffix}` : head
-}
-
-function shallowSame(a: unknown, b: unknown): boolean {
-  if (Object.is(a, b)) return true
-  if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false
-  const ak = Object.keys(a)
-  return ak.length === Object.keys(b).length && ak.every((k) => Object.is((a as any)[k], (b as any)[k]))
 }

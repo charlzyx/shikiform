@@ -54,21 +54,27 @@ export function noteFlagChange(host: InactiveHost, path: string, names: readonly
 }
 
 function clearOne(host: InactiveHost, fieldPath: string): void {
-  const field = host.deps.store.get(fieldPath)
+  const { store } = host.deps
+  const field = store.get(fieldPath)
   if (!field) return
-  if (host.deps.store.acceptsValidation(fieldPath)) {
+  if (store.acceptsValidation(fieldPath)) {
     // External errors set while hidden/disabled/readOnly become active again on re-activation.
     if (field.externalErrors.length) host.afterErrorChange(fieldPath, false)
     return
   }
   host.discardInflight(field)
-  if (!field.errors.length && !field.warnings.length && !field.schemaErrors.length && !field.externalErrors.length) return
-  host.setErrors(fieldPath, [])
-  host.setWarnings(fieldPath, [])
-  field.schemaErrors = []
-  field.externalErrors = []
-  host.schemaByPath.delete(fieldPath)
-  host.afterErrorChange(fieldPath, false)
+  const hadRuleErrors = field.errors.length > 0
+  const hadOtherErrors = field.schemaErrors.length > 0 || field.externalErrors.length > 0 || host.schemaByPath.has(fieldPath)
+  const hadWarnings = field.warnings.length > 0
+  if (!hadRuleErrors && !hadOtherErrors && !hadWarnings) return
+  if (hadOtherErrors) {
+    field.schemaErrors = []
+    if (field.externalErrors.length) store.setExternalErrors(field, [])
+    host.schemaByPath.delete(fieldPath)
+  }
+  if (hadRuleErrors) host.setErrors(fieldPath, [])
+  else if (hadOtherErrors) host.afterErrorChange(fieldPath, false)
+  if (hadWarnings) host.setWarnings(fieldPath, [])
 }
 
 /** Drop messages on `path` and descendants that are hidden, disabled, or read-only. */

@@ -1,4 +1,4 @@
-import type { EnumPolicy, ArrayPath, EffectDef, ValidateTrigger } from './types'
+import type { EnumPolicy, ArrayPath, EffectDef, Pos, ValidateTrigger } from './types'
 import type { FieldsInput } from './types-submit'
 import type { StandardSchemaV1 } from './validation/schema'
 import type { FormMessages } from './validation/messages'
@@ -65,5 +65,11 @@ export interface FormOptions<T> {
   /** Log each pass when true. */
   devtools?: boolean
   /** Tree roots that effects address before React mounts. Keys are array paths (`ArrayPath<T>`). */
-  trees?: { [K in ArrayPath<T>]?: { childrenKey?: string; rowKey?: string } }
+  trees?: {
+    [K in ArrayPath<T>]?: {
+      childrenKey?: string
+      rowKey?: string
+      canMove?: (args: { from: Pos; to: Pos; node: any; toParent: any }) => string | null | undefined
+    }
+  }
 }
