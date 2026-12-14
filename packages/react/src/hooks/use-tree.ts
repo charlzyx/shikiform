@@ -1,6 +1,6 @@
 import type { Draft, MoveResult, Pos } from '@shikiform/core/internal'
 import { ShikiUsageError } from '@shikiform/core/internal'
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef } from '../compat/react-compat'
+import { useCallback, useContext, useIsomorphicLayoutEffect, useMemo, useRef } from '../compat/react-compat'
 import { TreeContext, useRequiredForm, useScope } from '../context'
 import { useFieldGroupRegistration } from '../field-group'
 import { useOwnMessages, useStructureVersion } from './use-structure'
@@ -112,8 +112,6 @@ export function useTreeField(name?: string, opts?: TreeOptions): TreeHandle<unkn
   }
 }
 
-const useCommitEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect
-
 /**
  * {@link useTreeField} for an absolute path, without field-group registration. `null` subscribes to nothing.
  * `subscribe` is false for the current node: structure paints from the named tree hook, and this call
@@ -123,7 +121,7 @@ export function useTreeAt(path: string | null, opts?: TreeOptions, subscribe = t
   const form = useRequiredForm(path ? `the tree '${path}'` : 'useTreeField()')
   const childrenKey = opts?.childrenKey
   const rowKey = opts?.rowKey
-  useCommitEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     if (path) form.registerTree(path, { childrenKey, rowKey })
   }, [form, path, childrenKey, rowKey])
   useStructureVersion(form, subscribe ? path : null)

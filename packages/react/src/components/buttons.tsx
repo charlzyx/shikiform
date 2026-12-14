@@ -30,7 +30,12 @@ function buttonDom(state: SubmitState<MouseEvent<HTMLElement>>): AsChildBehavior
  * Put `behavior` on a single element child. The child's own props win, except `onClick` (child, then ours,
  * unless the child calls `preventDefault`) and `disabled` / `type` / busy flags (child wins only when set).
  */
-function mergeAsChild(child: ReactNode, behavior: AsChildBehavior, caller: string): ReactElement {
+function mergeAsChild(
+  child: ReactNode,
+  behavior: AsChildBehavior,
+  passProps: Record<string, any>,
+  caller: string,
+): ReactElement {
   if (!isValidElement(child)) {
     throw new ShikiUsageError(
       `[shikiform] ${caller} asChild expects a single React element, e.g. <${caller} asChild><button>保存</button></${caller}>.`,
@@ -41,15 +46,22 @@ function mergeAsChild(child: ReactNode, behavior: AsChildBehavior, caller: strin
     theirs.onClick?.(event)
     if (!event.defaultPrevented) behavior.onClick(event)
   }
-  return cloneElement(child as ReactElement<Record<string, unknown>>, {
+  const combinedClassName = [passProps.className, theirs.className].filter(Boolean).join(' ')
+  const merged: Record<string, unknown> = {
+    ...passProps,
     ...behavior,
     ...theirs,
     onClick,
     type: theirs.type ?? behavior.type,
     disabled: theirs.disabled ?? ('disabled' in behavior ? behavior.disabled : undefined),
-    'aria-busy': theirs['aria-busy'] ?? ('aria-busy' in behavior ? behavior['aria-busy'] : undefined),
-    'data-loading': theirs['data-loading'] ?? ('data-loading' in behavior ? behavior['data-loading'] : undefined),
-  })
+    'aria-busy': theirs['aria-busy'] ?? passProps['aria-busy'] ?? ('aria-busy' in behavior ? behavior['aria-busy'] : undefined),
+    'data-loading': theirs['data-loading'] ?? passProps['data-loading'] ?? ('data-loading' in behavior ? behavior['data-loading'] : undefined),
+  }
+  if (combinedClassName) merged.className = combinedClassName
+  if (passProps.style && theirs.style && typeof passProps.style === 'object' && typeof theirs.style === 'object') {
+    merged.style = { ...passProps.style, ...theirs.style }
+  }
+  return cloneElement(child as ReactElement<Record<string, unknown>>, merged)
 }
 
 export type SubmitProps<T = any> = FormSubmitHandlers<T> & ButtonPass & {
@@ -83,7 +95,9 @@ export function Submit<T = any>({
   const state = useSubmit<T, MouseEvent<HTMLButtonElement>>(options)
   const t = useFormMessage()
   if (typeof children === 'function') return <>{children(state)}</>
-  if (asChild) return mergeAsChild(children, buttonDom(state as SubmitState<MouseEvent<HTMLElement>>), 'Submit')
+  if (asChild) {
+    return mergeAsChild(children, buttonDom(state as SubmitState<MouseEvent<HTMLElement>>), { ...rest, className }, 'Submit')
+  }
   return (
     <button
       {...rest}
@@ -134,7 +148,7 @@ export function Reset<T = any>({ asChild, children, values, afterReset, onClick,
       type: 'button',
       disabled: state.disabled,
       onClick: state.onClick as (event: MouseEvent<HTMLElement>) => void,
-    }, 'Reset')
+    }, { ...rest, className }, 'Reset')
   }
   return (
     <button {...rest} className={className} type="button" disabled={state.disabled} onClick={state.onClick}>

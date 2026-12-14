@@ -1,8 +1,6 @@
 import { createEngine, deepEqual, engineOf } from '@shikiform/core/internal'
 import type { DefaultSubmit, FieldsInput, FormInstance, FormOptions, ResolveSubmit } from '@shikiform/core/internal'
-import { useEffect, useLayoutEffect, useRef } from '../compat/react-compat'
-
-const useIsoLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect
+import { useEffect, useIsomorphicLayoutEffect, useRef } from '../compat/react-compat'
 
 /** `useForm` options: {@link FormOptions} plus `values` and `onValuesChange`. */
 export interface UseFormOptions<T> extends FormOptions<T> {
@@ -62,7 +60,7 @@ export function useForm(options?: UseFormOptions<any>): any {
   const form = ref.current
   const lastEmittedRef = useRef(form.values)
 
-  useIsoLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     if (values === last.current) return
     const changed = !deepEqual(values, last.current)
     last.current = values

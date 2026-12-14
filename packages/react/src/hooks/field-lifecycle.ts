@@ -3,6 +3,9 @@ import type { FieldSpec } from '@shikiform/core/internal'
 
 /** JSX flag props. Mount-scoped: unmount restores the declaration / inheritance. */
 const FLAG_KEYS = ['visible', 'disabled', 'readOnly', 'omit'] as const
+const JSX_LEASE = Symbol.for('shikiform.jsxLease')
+
+export type JsxFieldSpec = Pick<FieldSpec, 'rules' | 'required' | 'visible' | 'disabled' | 'readOnly' | 'omit'>
 
 let primaryFields: WeakMap<FormEngine, Map<string, { count: number; warned: boolean }>> | undefined
 
@@ -28,24 +31,45 @@ export type JsxFieldLease = (() => void) & {
   lease: unknown
 }
 
-/** Live path of a leased FieldModel (tracks moves across array / tree reindexing). */
+/** Live path of a leased FieldModel or lease token (tracks moves across array / tree reindexing). */
 export function leasePath(fallback: string, lease: unknown): string {
   return lease && typeof lease === 'object' && typeof (lease as { path?: unknown }).path === 'string'
     ? (lease as { path: string }).path
     : fallback
 }
 
-/** React's JSX validation lease. Pure binding consumers must not release another component's rules. */
+/**
+ * React's JSX validation and flag lease.
+ * Updates an existing per-mount lease in place via `Symbol.for('shikiform.jsxLease')` while `(form, path)` stays
+ * on the same target (including across row moves), and releases only on unmount, empty JSX spec, or target switch.
+ */
 export function applyJsxField(
   form: FormEngine<any>,
   path: string,
-  spec: Pick<FieldSpec, 'rules' | 'required' | 'visible' | 'disabled' | 'readOnly' | 'omit'>,
+  spec: JsxFieldSpec,
+  prev?: JsxFieldLease,
 ): JsxFieldLease | undefined {
+  if (prev && (prev.form !== form || leasePath('', prev.lease) !== path)) {
+    prev()
+    prev = undefined
+  }
   const validation = spec.rules !== undefined || spec.required !== undefined
-  if (!validation && !FLAG_KEYS.some((key) => spec[key] !== undefined)) return
-  const lease = form.mountJsxField(path, spec)
-  const release = validation
-    ? () => form.releaseJsxField(leasePath(path, lease), lease)
-    : () => form.releaseJsxFlags(leasePath(path, lease), lease)
+  const hasFlags = FLAG_KEYS.some((key) => spec[key] !== undefined)
+  if (!validation && !hasFlags) {
+    prev?.()
+    return undefined
+  }
+
+  const lease = prev
+    ? form.mountJsxField(path, { ...spec, [JSX_LEASE]: prev.lease } as FieldSpec)
+    : form.mountJsxField(path, spec)
+
+  let released = false
+  const release = () => {
+    if (released) return
+    released = true
+    if (validation) form.releaseJsxField(leasePath(path, lease), lease)
+    else form.releaseJsxFlags(leasePath(path, lease), lease)
+  }
   return Object.assign(release, { form, lease })
 }

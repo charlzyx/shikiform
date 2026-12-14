@@ -134,7 +134,7 @@ it('releases primary Field ownership on name changes and excludes named UIs', ()
   expect(warnings).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/Field.*code.*\bui\b/i))
 })
 
-it.fails.each(['development', 'production'])('BUG: QA-55 a connected control writes to the form during an abandoned render in %s', (environment) => {
+it.each(['development', 'production'])('BUG: QA-55 a connected control writes to the form during an abandoned render in %s', (environment) => {
   vi.stubEnv('NODE_ENV', environment)
   const form = createForm({ initialValues: { code: 'original' } })
   const abandoned = new Error('abort this render')

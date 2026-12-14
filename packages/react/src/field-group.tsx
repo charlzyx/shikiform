@@ -2,7 +2,7 @@ import React from 'react'
 import type { ReactNode } from 'react'
 import type { FieldError } from '@shikiform/core/internal'
 import type { FormEngine } from '@shikiform/core/internal'
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from './compat/react-compat'
+import { createContext, useCallback, useContext, useIsomorphicLayoutEffect, useMemo, useState, useSyncExternalStore } from './compat/react-compat'
 import { useRequiredForm } from './context'
 import { useWatch } from './hooks/use-watch'
 
@@ -104,7 +104,7 @@ export function FieldGroup({ value, children }: { value: FieldGroupHandle; child
 /** Internal: register `path` with the enclosing groups while mounted (`useField(name)`, `useArrayField(name)`). No path skips it. */
 export function useFieldGroupRegistration(path: string | undefined): void {
   const registrar = useContext(FieldGroupContext)
-  useEffect(() => (path && registrar ? registrar.add(path) : undefined), [registrar, path])
+  useIsomorphicLayoutEffect(() => (path && registrar ? registrar.add(path) : undefined), [registrar, path])
 }
 
 const ids = new WeakMap<object, number>()

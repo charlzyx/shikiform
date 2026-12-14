@@ -1,8 +1,7 @@
 import React from 'react'
 import type { ComponentType, ReactNode } from 'react'
-import { createContext, useContext } from './compat/react-compat'
-import { ShikiUsageError } from '@shikiform/core/internal'
-import { nearestName } from '@shikiform/core/internal'
+import { createContext, useContext, useMemo, useRef } from './compat/react-compat'
+import { deepEqual, nearestName, ShikiUsageError } from '@shikiform/core/internal'
 
 /**
  * Register the controls your app passes to `<Field component="Input">` (module augmentation):
@@ -113,9 +112,84 @@ function mergeKit(parent: ResolvedKit | null, spec: FieldKitSpec): ResolvedKit {
  * </FieldKit>
  * ```
  */
-export function FieldKit({ children, ...spec }: FieldKitSpec & { children?: ReactNode }): React.ReactElement {
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  if (value === Object.prototype || '$$typeof' in (value as object)) return false
+  const proto = Object.getPrototypeOf(value)
+  return proto === Object.prototype || proto === null
+}
+
+function isUnsafeKey(key: string): boolean {
+  return key === '__proto__' || key === 'constructor' || key === 'prototype'
+}
+
+function mergePlainProps(
+  lower: unknown,
+  upper: unknown,
+  seenLower = new WeakSet<object>(),
+  seenUpper = new WeakSet<object>(),
+): unknown {
+  if (upper === undefined) return lower
+  if (!isPlainObject(lower) || !isPlainObject(upper)) return upper
+  if (seenLower.has(lower) || seenUpper.has(upper)) {
+    if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') {
+      throw new ShikiUsageError('Cyclic object in UI props ($componentProps / $decoratorProps). Keep UI props acyclic.')
+    }
+    return upper
+  }
+  seenLower.add(lower)
+  seenUpper.add(upper)
+  try {
+    const out: Record<string, unknown> = {}
+    for (const key of Object.keys(lower)) {
+      if (!isUnsafeKey(key)) out[key] = lower[key]
+    }
+    for (const key of Object.keys(upper)) {
+      if (isUnsafeKey(key)) continue
+      out[key] = Object.prototype.hasOwnProperty.call(out, key)
+        ? mergePlainProps(out[key], upper[key], seenLower, seenUpper)
+        : upper[key]
+    }
+    return out
+  } finally {
+    seenLower.delete(lower)
+    seenUpper.delete(upper)
+  }
+}
+
+function shallowSameMap(
+  left: Record<string, ComponentType<any>>,
+  right: Record<string, ComponentType<any>>,
+): boolean {
+  if (left === right) return true
+  const keys = Object.keys(left)
+  if (keys.length !== Object.keys(right).length) return false
+  for (const key of keys) {
+    if (!Object.prototype.hasOwnProperty.call(right, key) || left[key] !== right[key]) return false
+  }
+  return true
+}
+
+function sameResolvedKit(left: ResolvedKit | null, right: ResolvedKit): boolean {
+  if (!left) return false
+  return (
+    left.decorator === right.decorator &&
+    shallowSameMap(left.components, right.components) &&
+    shallowSameMap(left.decorators, right.decorators) &&
+    (left.decoratorProps === right.decoratorProps || deepEqual(left.decoratorProps, right.decoratorProps))
+  )
+}
+
+export function FieldKit({ children, components, decorators, decorator }: FieldKitSpec & { children?: ReactNode }): React.ReactElement {
   const parent = useContext(FieldKitContext)
-  return <FieldKitContext.Provider value={mergeKit(parent, spec)}>{children}</FieldKitContext.Provider>
+  const prevRef = useRef<ResolvedKit | null>(null)
+  const value = useMemo(() => {
+    const next = mergeKit(parent, { components, decorators, decorator })
+    if (sameResolvedKit(prevRef.current, next)) return prevRef.current!
+    prevRef.current = next
+    return next
+  }, [parent, components, decorators, decorator])
+  return <FieldKitContext.Provider value={value}>{children}</FieldKitContext.Provider>
 }
 
 /** The kit around this component, or `null` outside `<FieldKit>` / `<Form kit>`. */
@@ -149,7 +223,9 @@ export function withResolvedSlots<T extends { component?: unknown; decorator?: u
   else if (field.decorator != null) decorator = resolveSlot(field.decorator, kit?.decorators, 'decorator')
   else if (defaults && kit?.decorator) {
     decorator = kit.decorator
-    decoratorProps = { ...kit.decoratorProps, ...field.decoratorProps }
+    decoratorProps = kit.decoratorProps
+      ? (mergePlainProps(kit.decoratorProps, field.decoratorProps) as Record<string, any>)
+      : field.decoratorProps
   }
   if (component === field.component && decorator === field.decorator && decoratorProps === field.decoratorProps) return field
   return { ...field, component, decorator, decoratorProps }

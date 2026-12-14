@@ -39,6 +39,49 @@ const nativeUseId =
     ? (reactNs['useId'] as () => string)
     : undefined
 
+/**
+ * SSR-safe commit effect: `useLayoutEffect` when a browser DOM (`window.document.createElement`) is available,
+ * falling back to `useEffect` during Node / Edge / Worker SSR so React 16.8–19 never emit SSR layout warnings.
+ */
+export function useIsomorphicLayoutEffect(
+  effect: React.EffectCallback,
+  deps?: React.DependencyList,
+): void {
+  return (isServerEnvironment() ? useEffect : useLayoutEffect)(effect, deps)
+}
+
+interface DispatcherLike {
+  useMemo?: unknown
+  useCallback?: unknown
+}
+
+/**
+ * True while React is actively executing a component's render phase (client render, StrictMode double-invoke,
+ * Suspense/transition render, or `renderToString` across React 16.8 / 17 / 18 / 19). False in `useLayoutEffect`,
+ * `useEffect`, event handlers, timers, and microtasks (where the active dispatcher is `null` or `ContextOnlyDispatcher`,
+ * whose `useMemo` and `useCallback` share the single `throwInvalidHookError` function).
+ */
+export function isReactRendering(): boolean {
+  const clientInternals = reactNs['__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE'] as
+    | { H?: DispatcherLike | null }
+    | undefined
+  const serverInternals = reactNs['__SERVER_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE'] as
+    | { H?: DispatcherLike | null }
+    | undefined
+  const secretInternals = reactNs['__SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED'] as
+    | { ReactCurrentDispatcher?: { current?: DispatcherLike | null }; ReactCurrentOwner?: { current?: unknown } }
+    | undefined
+  const dispatcher =
+    clientInternals?.H ??
+    serverInternals?.H ??
+    secretInternals?.ReactCurrentDispatcher?.current ??
+    null
+  if (dispatcher != null && typeof dispatcher.useMemo === 'function' && dispatcher.useMemo !== dispatcher.useCallback) {
+    return true
+  }
+  return secretInternals?.ReactCurrentOwner?.current != null
+}
+
 function isServerEnvironment(): boolean {
   return (
     typeof window === 'undefined' ||
@@ -83,8 +126,7 @@ export function useSyncExternalStoreFallback<Snapshot>(
 
   // On the client, sync `inst` and check for pre-commit mutations synchronously in `useLayoutEffect`.
   // On the server, use `useEffect` so React 16.8/17 do not warn about `useLayoutEffect` during SSR.
-  const useCommitEffect = server ? useEffect : useLayoutEffect
-  useCommitEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     inst.value = value
     inst.getSnapshot = readSnapshot
     if (checkIfSnapshotChanged(inst)) {

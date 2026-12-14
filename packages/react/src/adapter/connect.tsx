@@ -8,8 +8,8 @@ import type {
   ReactElement,
   Ref,
 } from 'react'
-import { forwardRef, useRef } from '../compat/react-compat'
-import type { EnumOption } from '@shikiform/core/internal'
+import { forwardRef, isReactRendering, useIsomorphicLayoutEffect, useRef } from '../compat/react-compat'
+import { ShikiUsageError, type EnumOption } from '@shikiform/core/internal'
 import { useFieldContextOrNull } from '../field-context'
 import { useField, type FieldBinding } from '../hooks/use-field'
 
@@ -237,6 +237,14 @@ function withBlur(props: Record<string, any>, field: FieldBinding<any>, blurOn: 
   return {
     ...props,
     [spec.prop]: (...args: any[]) => {
+      if (isReactRendering()) {
+        if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') {
+          throw new ShikiUsageError(
+            `[shikiform] ${spec.prop}('${field.path}') cannot be called during React render. Move the call into an event handler or useEffect.`,
+          )
+        }
+        return
+      }
       caller?.(...args)
       if (spec.when(...args)) field.onBlur()
     },
@@ -276,6 +284,14 @@ function applyMapping(
   if (changeProp) {
     const caller = props[changeProp]
     out[changeProp] = (...args: any[]) => {
+      if (isReactRendering()) {
+        if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') {
+          throw new ShikiUsageError(
+            `[shikiform] onChange('${field.path}') cannot be called during React render. Move the write into an event handler or useEffect.`,
+          )
+        }
+        return
+      }
       field.onChange(parseValue(...args))
       caller?.(...args)
     }
@@ -285,6 +301,14 @@ function applyMapping(
   if (onBlur) {
     const caller = props[onBlur]
     out[onBlur] = (...args: any[]) => {
+      if (isReactRendering()) {
+        if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') {
+          throw new ShikiUsageError(
+            `[shikiform] onBlur('${field.path}') cannot be called during React render. Move the blur call into an event handler or useEffect.`,
+          )
+        }
+        return
+      }
       field.onBlur()
       caller?.(...args)
     }
@@ -550,18 +574,26 @@ function connectHandlerKeys(mapping: PropsMapping): string[] {
 }
 
 /**
- * Keep the handler props `connect` creates at one identity per mounted control, calling the latest version
- * (design/API-CONVENTIONS.md §1). Other function props (render props, `filterOption`) pass through unchanged.
+ * Keep the handler props `connect` creates at one identity per mounted control, calling the latest committed version
+ * (design/API-CONVENTIONS.md §1). Updates `committed` in the wrapper's layout commit effect so suspended concurrent
+ * renders never overwrite committed DOM handlers (note: on a re-bind update, child `useLayoutEffect` runs before the
+ * wrapper's layout effect and sees the previous commit's handler; passive `useEffect` and DOM events see the new one).
+ * Other function props (render props, `filterOption`) pass through unchanged.
  */
 function useStableHandlers(keys: readonly string[]): (props: Record<string, any>) => Record<string, any> {
-  const latest = useRef<Record<string, any>>({})
+  const committed = useRef<Record<string, any> | null>(null)
+  const pending = useRef<Record<string, any>>({})
   const stable = useRef<Record<string, (...args: any[]) => unknown>>({})
+  pending.current = {}
+  useIsomorphicLayoutEffect(() => {
+    committed.current = pending.current
+  })
   return (props) => {
-    latest.current = props
+    pending.current = props
     let out = props
     for (const key of keys) {
       if (typeof props[key] !== 'function') continue
-      const fn = (stable.current[key] ??= (...args: any[]) => latest.current[key]?.(...args))
+      const fn = (stable.current[key] ??= (...args: any[]) => (committed.current ?? pending.current)[key]?.(...args))
       if (out === props) out = { ...props }
       out[key] = fn
     }

@@ -6,7 +6,7 @@ import type { FieldEnum, FieldPath, FieldUiSpec, PathValue, UiName } from '@shik
 import { uiId } from '@shikiform/core/internal'
 import type { RulesInput } from '@shikiform/core/internal'
 import { ShikiUsageError } from '@shikiform/core/internal'
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from '../compat/react-compat'
+import { createContext, isReactRendering, useCallback, useContext, useEffect, useIsomorphicLayoutEffect, useMemo, useRef, useSyncExternalStore } from '../compat/react-compat'
 import { AncestorFlagsContext, useRequiredForm, useScope } from '../context'
 import { useFieldGroupRegistration } from '../field-group'
 import { applyJsxField, claimPrimaryField, leasePath, type JsxFieldLease } from './field-lifecycle'
@@ -241,28 +241,17 @@ export function useNamedField(name: string, options?: UseFieldOptions, primaryFi
   const validatorRefs = useRef<Array<((value: any, ctx: any) => any) | undefined>>([])
   const validatorWrappers = useRef<Array<((value: any, ctx: any) => any) | undefined>>([])
   const leased = useRef<JsxFieldLease | undefined>(undefined)
-  const hasRules = !ui && options?.rules !== undefined
-  const hasRequired = !ui && options?.required !== undefined
-  const hasOmit = !ui && options?.omit !== undefined
-  const hasVisible = !ui && options?.visible !== undefined
-  const hasDisabled = !ui && options?.disabled !== undefined
-  const hasReadOnly = !ui && options?.readOnly !== undefined
-  // Release on unmount, form change, or when a JSX prop is removed. Row moves carry the same FieldModel
-  // to the new path, so omitting `path` here avoids wiping errors / inflight checks on move; a genuine
-  // path switch to a different model is released in the commit effect below.
-  useCommitEffect(() => () => {
+  // Release only on actual unmount; in-place prop updates and target switches are handled in the commit effect below.
+  useIsomorphicLayoutEffect(() => () => {
     leased.current?.()
     leased.current = undefined
-  }, [form, hasRules, hasRequired, hasOmit, hasVisible, hasDisabled, hasReadOnly])
-  useCommitEffect(() => {
+  }, [])
+  useIsomorphicLayoutEffect(() => {
     form.registerField(path, {})
-    if (leased.current && (leased.current.form !== form || leasePath('', leased.current.lease) !== path)) {
-      leased.current()
-      leased.current = undefined
-    }
     if (!options || ui) {
-      validatorRefs.current.length = 0
+      leased.current?.()
       leased.current = undefined
+      validatorRefs.current.length = 0
       return
     }
     const spec = {
@@ -273,7 +262,7 @@ export function useNamedField(name: string, options?: UseFieldOptions, primaryFi
       readOnly: options.readOnly,
       omit: options.omit,
     }
-    leased.current = applyJsxField(form, path, spec)
+    leased.current = applyJsxField(form, path, spec, leased.current)
   })
   useJsxEnum(form, path, ui ? undefined : options?.enum)
   useFieldGroupRegistration(path)
@@ -288,8 +277,28 @@ export function useNamedField(name: string, options?: UseFieldOptions, primaryFi
   // Actions keep one identity per form + path (design/API-CONVENTIONS.md §1): safe in effect deps and memo props.
   // Same writes as `binding().onChange` / `onBlur`.
   const handlers = useMemo(() => ({
-    onChange: (value: unknown) => form.setValue(path as never, value as never),
-    onBlur: () => form.blur(path),
+    onChange: (value: unknown) => {
+      if (isReactRendering()) {
+        if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') {
+          throw new ShikiUsageError(
+            `[shikiform] onChange('${path}') cannot be called during React render. Move the write into an event handler or useEffect.`,
+          )
+        }
+        return
+      }
+      form.setValue(path as never, value as never)
+    },
+    onBlur: () => {
+      if (isReactRendering()) {
+        if ((typeof process === 'undefined' ? 'production' : process.env.NODE_ENV) !== 'production') {
+          throw new ShikiUsageError(
+            `[shikiform] onBlur('${path}') cannot be called during React render. Move the blur call into an event handler or useEffect.`,
+          )
+        }
+        return
+      }
+      form.blur(path)
+    },
   }), [form, path])
   const ancestorFlags = useContext(AncestorFlagsContext) ?? undefined
   if (ui) {
@@ -371,22 +380,17 @@ function warnInstanceOptions(path: string, ui: string, options: UseFieldOptions)
   )
 }
 
-const useCommitEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect
-
 function useJsxEnum(form: FormEngine<any, any>, path: string, uiOptions: unknown): void {
   const leased = useRef<{ form: FormEngine<any, any>; lease: unknown } | undefined>(undefined)
   const has = uiOptions !== undefined
-  useCommitEffect(() => {
-    if (!has) return
-    return () => {
-      if (!leased.current) return
-      const { form: prevForm, lease } = leased.current
-      leased.current = undefined
-      prevForm.releaseJsxEnum(leasePath(path, lease), lease)
-    }
-  }, [form, has])
-  useCommitEffect(() => {
-    if (leased.current && (leased.current.form !== form || leasePath('', leased.current.lease) !== path)) {
+  useIsomorphicLayoutEffect(() => () => {
+    if (!leased.current) return
+    const { form: prevForm, lease } = leased.current
+    leased.current = undefined
+    prevForm.releaseJsxEnum(leasePath('', lease), lease)
+  }, [])
+  useIsomorphicLayoutEffect(() => {
+    if (leased.current && (!has || leased.current.form !== form || leasePath('', leased.current.lease) !== path)) {
       const { form: prevForm, lease } = leased.current
       leased.current = undefined
       prevForm.releaseJsxEnum(leasePath('', lease), lease)

@@ -1,6 +1,6 @@
 import React from 'react'
 import type { ComponentProps, ComponentType, FormEvent, FormHTMLAttributes, ReactNode } from 'react'
-import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef } from '../compat/react-compat'
+import { memo, useContext, useEffect, useIsomorphicLayoutEffect, useMemo, useRef } from '../compat/react-compat'
 import { isFieldErrors, SubmitSupersededError } from '@shikiform/core'
 import { engineOf } from '@shikiform/core/internal'
 import type { ArrayPath, Draft, FieldEnum, FieldError, FieldPath, FormEngine, FormInstance, PathValue, UiName } from '@shikiform/core/internal'
@@ -14,7 +14,7 @@ import { UiNodeContext } from './ui'
 import { useField, useNamedField, type ControlValueGuard, type FieldBinding, type FieldSlot, type RegisteredComponentSlot, type RegisteredDecoratorSlot } from '../hooks/use-field'
 import { useTreeField } from '../hooks/use-tree'
 import { useWatch } from '../hooks/use-watch'
-import { applyJsxField, leasePath, type JsxFieldLease } from '../hooks/field-lifecycle'
+import { applyJsxField, type JsxFieldLease } from '../hooks/field-lifecycle'
 import { resolveName } from '../hooks/resolve-name'
 import { ShikiUsageError } from '@shikiform/core/internal'
 import { emptySlot } from '@shikiform/core/internal'
@@ -23,7 +23,6 @@ import { FieldKit, type FieldKitSpec } from '../field-kit'
 import { VirtualRows } from './virtual-rows'
 
 const ROOT_SCOPE = { path: '', index: -1 }
-const useCommitEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect
 
 /** Submit callbacks of `<Form>` (and the antd `Submit` button's own `onSubmit`). */
 export interface FormSubmitHandlers<T> {
@@ -118,11 +117,8 @@ export function Form<T, TSubmit = T>({ form, children, onSubmit, onInvalid, onSu
       // which drops a focus that landed just before the remount. Stop as soon as one landed.
       let tries = 0
       const run = () => {
-        focusFirstError(ref.current, errors, prefix)
-        const doc = ref.current?.ownerDocument ?? document
-        const focused = doc.activeElement
-        if (focused && focused !== doc.body) return
-        if (++tries >= 5) return
+        const found = focusFirstError(ref.current, errors, prefix)
+        if (found || ++tries >= 5) return
         timer = setTimeout(run, 0)
       }
       timer = setTimeout(run, 0)
@@ -163,8 +159,8 @@ export function Form<T, TSubmit = T>({ form, children, onSubmit, onInvalid, onSu
  * (`<prefix>-<sanitized path>`, so `user.name` is `<prefix>-user-name`, not the raw path). Hidden elements are
  * skipped; a non-focusable one is scrolled into view.
  */
-function focusFirstError(root: HTMLFormElement | null, errors: readonly FieldError[], prefix: string): void {
-  if (!root) return
+function focusFirstError(root: HTMLFormElement | null, errors: readonly FieldError[], prefix: string): boolean {
+  if (!root) return false
   let first: HTMLElement | null = null
   for (const { path } of errors) {
     if (!path) continue
@@ -173,9 +169,10 @@ function focusFirstError(root: HTMLFormElement | null, errors: readonly FieldErr
     if (typeof el.checkVisibility === 'function' && !el.checkVisibility()) continue
     if (!first || first.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_PRECEDING) first = el
   }
-  if (!first) return
+  if (!first) return false
   first.focus()
   if (root.ownerDocument.activeElement !== first) first.scrollIntoView?.({ block: 'center' })
+  return true
 }
 
 /** `<Field>` props. Every prop except `name` / `children` is a {@link useField} option of the same name. */
@@ -332,18 +329,12 @@ export function ObjectField<TScope = any>({
   const scope = useScope()
   const path = resolveName(form, scope, String(name))
   const leased = useRef<JsxFieldLease | undefined>(undefined)
-  useCommitEffect(() => () => {
+  useIsomorphicLayoutEffect(() => () => {
     leased.current?.()
     leased.current = undefined
-  }, [
-    form, visible !== undefined, disabled !== undefined, readOnly !== undefined, omit !== undefined,
-  ])
-  useCommitEffect(() => {
-    if (leased.current && (leased.current.form !== form || leasePath('', leased.current.lease) !== path)) {
-      leased.current()
-      leased.current = undefined
-    }
-    leased.current = applyJsxField(form, path, { visible, disabled, readOnly, omit })
+  }, [])
+  useIsomorphicLayoutEffect(() => {
+    leased.current = applyJsxField(form, path, { visible, disabled, readOnly, omit }, leased.current)
   })
   const parentFlags = useContext(AncestorFlagsContext)
   const ancestorFlags = useMemo(() => {
