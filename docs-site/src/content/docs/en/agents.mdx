@@ -6,8 +6,8 @@ Give coding assistants the full [agent instructions](/llms.txt) alongside the fo
 
 ## Six rules
 
-1. A draft handle locates a path. Read and write data through its `$value`. Inside an effect, `d.user.$value.name = 'x'` is the path write, and `d.items.$value.push(row)` is the array-field operation. In development, `getValue` and `form.values` stay read-only: copy them with `snapshot(value)`, not `structuredClone` on the view.
-2. Use `reaction` to derive state and `watch` for actions after a change. Only a watch's source declares dependencies.
+1. **`form` (`FormInstance`) vs `d` / `draft` (`Draft` handle)**. `form` has **no `$` properties** (`form.$value`, `form.user.$value`, `form.$errors`, and `form.watch` do not exist): outside effects read `form.values`, `form.getValue('user')`, and `form.errors`, write with `form.setValue` / `form.patchValues`, and subscribe in React via `F.useWatch((d) => d.$value)` or `useWatch(form, (d) => d.city.$value)`. `$` state exists **only** on draft handles inside `defineEffects`, `form.batch`, `useWatch`, and `<Watch>`. Inside an effect, `d.user.$value.name = 'x'` is the path write, and `d.items.$value.push(row)` is the array-field operation. In development, `getValue` and `form.values` stay read-only: copy them with `snapshot(value)`, not `structuredClone` on the view.
+2. Use `reaction` to derive state and `watch` for actions after a change. Pass a handle (`watch(draft, …)`, `watch(draft.city, …)`) or a selector `(d) => d.city.$value` as the watch source — never `watch(draft.$value, …)` or `watch(form.$value, …)`. Only a watch's source declares dependencies.
 3. Writes commit after the pass. Reads of `$value`, `$enum`, `$rules` and UI state include pending writes. Keep new boolean flags in locals if you need them again.
 4. `defineEffects` passes `draft`. `reaction.each(draft.items, …)` and `watch.each(draft.rows, …)` visit rows and nested object arrays. `reaction.each(draft.extra, …)` tracks each object key. The selector form still works. `watch(draft.city, …)` watches that field's `$value`; `watch([draft.a, draft.b], …)` watches several.
 5. Patch individual `$componentProps` or `$decoratorProps` keys to retain lower-layer siblings. Assigning the whole object replaces that layer.
@@ -16,6 +16,12 @@ Give coding assistants the full [agent instructions](/llms.txt) alongside the fo
 ## Examples
 
 ```ts
+void form.$value; useWatch(form.$value); watch(form.$value, (d) => { … })      // ✗ form has no $value
+form.values; F.useWatch((d) => d.$value); useWatch(form, (d) => d.city.$value) // ✓ form.values outside; useWatch selector in React
+
+watch(draft.$value, (d) => { … })  // ✗ Reads value eagerly instead of passing a handle
+watch(draft, (d) => { … })         // ✓ Pass the handle (or watch(draft.city, …) / watch((d) => d.city.$value, …))
+
 form.getValue('user').name = 'x'  // ✗ Read-only view in development
 d.user.$value.name = 'x'          // ✓ Write user.name in a reaction, watch action or batch
 

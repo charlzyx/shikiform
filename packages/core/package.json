@@ -38,6 +38,7 @@
     ".": {
       "import": {
         "types": "./dist/index.d.ts",
+        "development": "./dist/index.dev.js",
         "default": "./dist/index.js"
       },
       "require": {
@@ -49,6 +50,7 @@
     "./internal": {
       "import": {
         "types": "./dist/internal.d.ts",
+        "development": "./dist/internal.dev.js",
         "default": "./dist/internal.js"
       },
       "require": {

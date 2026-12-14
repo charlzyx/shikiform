@@ -128,6 +128,7 @@ try {
       const targets = [
         ['types', resolveExportTypes(entry)],
         ['import', resolveExportTarget(entry, 'import')],
+        ['development', entry?.import?.development],
         ['require', resolveExportTarget(entry, 'require')],
       ]
       for (const [condition, target] of targets) {
@@ -157,6 +158,8 @@ try {
         }
       }
       visitModule(path.resolve(packageDir, resolveExportTarget(pkg.exports[entry], 'import')))
+      const devEsm = pkg.exports[entry]?.import?.development
+      if (devEsm) visitModule(path.resolve(packageDir, devEsm))
       const commonJs = resolveExportTarget(pkg.exports[entry], 'require')
       if (commonJs) visitModule(path.resolve(packageDir, commonJs))
     }
@@ -240,6 +243,35 @@ try {
   for (const [name, resolved] of Object.entries(summary.packageResolution)) {
     const packedUrl = pathToFileURL(`${packedDirs[name]}${path.sep}`).href
     if (!resolved.startsWith(packedUrl)) throw new Error(`Consumer resolved outside packed package: ${name} → ${resolved}`)
+  }
+  const devResolution = JSON.parse(run(process.execPath, ['--conditions=development', '--input-type=module', '-e', `
+    import assert from 'node:assert/strict'
+    import * as coreDev from '@shikiform/core'
+    import * as internalDev from '@shikiform/core/internal'
+    import * as reactDev from '@shikiform/react'
+    assert.equal(coreDev.createForm, internalDev.createForm)
+    assert.equal(reactDev.createForm, coreDev.createForm)
+    assert.equal(reactDev.EnumSource, coreDev.EnumSource)
+    const form = coreDev.createForm({ initialValues: { name: 'from dev condition' } })
+    assert.ok(internalDev.engineOf(form))
+    assert.notEqual(form.values, coreDev.toRaw(form.values))
+    console.log(JSON.stringify({
+      '@shikiform/core': import.meta.resolve('@shikiform/core'),
+      '@shikiform/core/internal': import.meta.resolve('@shikiform/core/internal'),
+      '@shikiform/react': import.meta.resolve('@shikiform/react'),
+    }))
+  `], consumer, 'resolution-dev.log'))
+  for (const [specifier, expectedSuffix] of [
+    ['@shikiform/core', '/dist/index.dev.js'],
+    ['@shikiform/core/internal', '/dist/internal.dev.js'],
+    ['@shikiform/react', '/dist/index.dev.js'],
+  ]) {
+    const pkgName = specifier.startsWith('@shikiform/core') ? '@shikiform/core' : '@shikiform/react'
+    const packedUrl = pathToFileURL(`${packedDirs[pkgName]}${path.sep}`).href
+    const resolved = devResolution[specifier]
+    if (typeof resolved !== 'string' || !resolved.startsWith(packedUrl) || !resolved.endsWith(expectedSuffix)) {
+      throw new Error(`Consumer development condition misresolved: ${specifier} → ${String(resolved)}`)
+    }
   }
   console.log(`Checking ${sources.filter((source) => source.kind === 'tutorial').length} tutorial files + ${sources.filter((source) => source.kind === 'inline').length} executable MDX blocks against npm pack exports`)
   summary.typecheck = 'running'

@@ -14,7 +14,7 @@ Hooks 是主 API，JSX 是其结构与渲染封装；draft 和 `$` 描述状态�
 
 ## 包
 
-- `@shikiform/react` — core 加 headless React（`<Field>` / `<ArrayField>` / `<TreeField>` 等组件，`useForm`、`useFormContext`、`useField`、`useFieldDecorator`、`useWatch`、`useArrayField(name?)`、`useTreeField(name?)`、`useIndex`、`useRecord`、`typed`；`connect` / `mapProps`；headless `Submit` / `Reset`。数组句柄有 `push` / `insert` / `remove` / `move` / `swap` / `replace` / `dragProps` 和本层 `errors`；`useTreeField(name)` 是整棵树，`useTreeField()` 在节点里返回当前节点并带上 `push` / `insert` / `remove` / `replace` / `move` / `dragProps`。这些操作不在 `FormInstance` 上。`useFormMessage`、`useSubmit`、`useReset`、`FieldGroup` 只在 `@shikiform/react/internal`）
+- `@shikiform/react` — core 加 headless React（`<Field>` / `<ArrayField>` / `<TreeField>` 等组件，`useForm`、`useFormContext`、`useField`、`useFieldDecorator`、`useWatch`、`useArrayField(name?)`、`useTreeField(name?)`、`useIndex`、`useRecord`、`typed`；`connect` / `mapProps`；headless `Submit` / `Reset`。数组句柄有 `push` / `insert` / `remove` / `move` / `swap` / `replace` / `dragProps` 和本层 `errors`；`useTreeField(name)` 是整棵树，`useTreeField()` 在节点里返回当前节点并带上 `push` / `insert` / `remove` / `replace` / `move` / `dragProps`。这些操作不在 `FormInstance` 上。`useFormMessage`、`useSubmit`、`useReset`、`FieldGroup` 是包内私有模块，不对外导出；唯一的跨包内部入口是 `@shikiform/core/internal`）
   同一入口提供查询、数组表格、列配置、影子草稿、联想和懒加载级联 Hooks，以及枚举显示工具。
 - `@shikiform/core` — 表单引擎，没有 React
 
@@ -80,7 +80,7 @@ Playground 随 `npm run build` 一起进入 `dist/play/`。每个 `/play/...` �
 
 `check:docs` 同时运行 `check:api`，从实际 TypeScript 公开入口解析运行时导出，核对 `docs-site/src/content/docs/reference/exports.json`、命名章节和签名代码。页面里的 `tsx preview` 示例也在独立消费者中检查。
 
-`@shikiform/react` 直接引用 `@shikiform/core`。同一种模块格式内，主入口和 `./internal` 入口用 tsup splitting 共享 chunk。打包检查验证各格式的跨入口身份、SSR 和依赖隔离。组成同一棵 React 树的 Provider 和 Field 应使用同一种模块格式。接入 ESM `Form` 的 CommonJS `Field` 会读取另一个上下文。
+`@shikiform/react` 直接引用 `@shikiform/core` 与 `@shikiform/core/internal`。同一种模块格式内，`@shikiform/core` 的主入口和 `./internal` 入口用 tsup splitting 共享 chunk（包括 ESM `"development"` 条件的 `index.dev.js` / `internal.dev.js`）。打包检查验证各格式的跨入口身份、SSR 和依赖隔离。组成同一棵 React 树的 Provider 和 Field 应使用同一种模块格式。接入 ESM `Form` 的 CommonJS `Field` 会读取另一个上下文。
 
 ### 验证部署成功
 

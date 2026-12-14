@@ -1,16 +1,24 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import vm from 'node:vm'
 import { build } from 'vite'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const ESBUILD = path.join(ROOT, 'node_modules', '.bin', 'esbuild')
+const TSUP = path.join(ROOT, 'node_modules', '.bin', 'tsup')
+const CORE_DIR = path.join(ROOT, 'packages/core')
+const REACT_DIR = path.join(ROOT, 'packages/react')
 const CORE_SRC = path.join(ROOT, 'packages/core/src/index.ts')
 const REACT_SRC = path.join(ROOT, 'packages/react/src/index.ts')
+const CORE_DEV_DIST = path.join(CORE_DIR, 'dist/index.dev.js')
+const CORE_INTERNAL_DEV_DIST = path.join(CORE_DIR, 'dist/internal.dev.js')
+const CORE_DEFAULT_DIST = path.join(CORE_DIR, 'dist/index.js')
+const REACT_DEV_DIST = path.join(REACT_DIR, 'dist/index.dev.js')
+const REACT_DEFAULT_DIST = path.join(REACT_DIR, 'dist/index.js')
 
 const tempDirs: string[] = []
 afterEach(() => {
@@ -18,6 +26,15 @@ afterEach(() => {
 })
 
 describe('process-less runtime safety & production bundle DCE (#18, #22)', () => {
+  beforeAll(() => {
+    if (!existsSync(CORE_DEV_DIST) || !existsSync(CORE_INTERNAL_DEV_DIST) || !existsSync(CORE_DEFAULT_DIST)) {
+      execFileSync(TSUP, [], { cwd: CORE_DIR, encoding: 'utf8' })
+    }
+    if (!existsSync(REACT_DEV_DIST) || !existsSync(REACT_DEFAULT_DIST)) {
+      execFileSync(TSUP, [], { cwd: REACT_DIR, encoding: 'utf8' })
+    }
+  }, 30_000)
+
   it('runs createForm, effects, validation, and submit in a process-less VM without ReferenceError', async () => {
     // Platform neutral does NOT inject or define process.env.NODE_ENV (mirrors native browser ESM / Deno / Edge).
     const bundled = execFileSync(
@@ -181,5 +198,93 @@ describe('process-less runtime safety & production bundle DCE (#18, #22)', () =>
     ]) {
       expect(chunk.code, `Vite prod bundle leaked "${devString}"`).not.toContain(devString)
     }
+  })
+
+  it('activates all dev guards and preserves cross-entrypoint identity in a process-less browser VM via the built "development" condition', () => {
+    // Pass stdin with `cwd: ROOT` so esbuild resolves package.json `exports` with `--conditions=development`,
+    // matching Vite dev (`vite`), Webpack 5 dev, Next.js dev, and Rollup dev in a real browser with NO `window.process`.
+    const entrySource = [
+      `import * as core from '@shikiform/core'`,
+      `import * as internal from '@shikiform/core/internal'`,
+      `export { core, internal }`,
+    ].join('\n')
+    const bundled = execFileSync(
+      ESBUILD,
+      [
+        '--bundle',
+        '--platform=neutral',
+        '--conditions=import,development',
+        '--tsconfig-raw={}',
+        '--format=iife',
+        '--global-name=ShikiBrowserDev',
+      ],
+      { cwd: ROOT, input: entrySource, encoding: 'utf8', maxBuffer: 10 * 1024 * 1024 },
+    )
+
+    const ctx = vm.createContext({
+      console,
+      setTimeout,
+      clearTimeout,
+      AbortController,
+      structuredClone,
+      Promise,
+    })
+    vm.runInContext(bundled, ctx)
+
+    const probe = vm.runInContext(
+      `(() => {
+        if (typeof process !== 'undefined') throw new Error('Expected process-less browser VM')
+        const { core, internal } = ShikiBrowserDev
+        const { createForm, defineEffects, toRaw, ShikiUsageError, ShikiConflictError } = core
+        const sameCreateForm = createForm === internal.createForm
+
+        const form = createForm({ initialValues: { qty: 2, nested: { tag: 'a' } } })
+        const engineResolved = Boolean(internal.engineOf(form)?.binding)
+        const readonlyViewActive = form.values !== toRaw(form.values)
+
+        let mutationErrorName = ''
+        let mutationErrorMsg = ''
+        try {
+          form.values.qty = 99
+        } catch (err) {
+          mutationErrorName = err instanceof ShikiUsageError ? 'ShikiUsageError' : String(err)
+          mutationErrorMsg = err.message
+        }
+
+        let conflictErrorName = ''
+        try {
+          createForm({
+            initialValues: { a: 1, x: 0 },
+            effects: [
+              defineEffects(({ reaction }) => {
+                reaction((d) => { d.x.$value = d.a.$value })
+                reaction((d) => { d.x.$value = d.a.$value + 1 })
+              }),
+            ],
+          })
+        } catch (err) {
+          conflictErrorName = err instanceof ShikiConflictError ? 'ShikiConflictError' : String(err)
+        }
+
+        return {
+          sameCreateForm,
+          engineResolved,
+          readonlyViewActive,
+          qtyAfterAttempt: form.values.qty,
+          mutationErrorName,
+          mutationErrorMsg,
+          conflictErrorName,
+        }
+      })()`,
+      ctx,
+    )
+
+    expect(probe.sameCreateForm).toBe(true)
+    expect(probe.engineResolved).toBe(true)
+    expect(probe.readonlyViewActive).toBe(true)
+    expect(probe.qtyAfterAttempt).toBe(2)
+    expect(probe.mutationErrorName).toBe('ShikiUsageError')
+    expect(probe.mutationErrorMsg).toContain('read-only')
+    expect(probe.conflictErrorName).toBe('ShikiConflictError')
   })
 })

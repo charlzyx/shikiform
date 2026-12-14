@@ -97,9 +97,18 @@ for (const { dir, manifest } of [core, react]) {
   }
   const files = new Set(packed.files.map((file) => `./${file.path}`))
   const hasInternal = Boolean(manifest.exports?.['./internal'])
+  // Synthetic preflight fixtures omit root package.json and .git, writing only default dist stubs.
+  const checkDevEntries = isGitRepo || Boolean(rootManifest)
   const entrypoints = (hasInternal ? ['.', './internal'] : ['.']).flatMap((key) => {
     const entry = manifest.exports?.[key]
-    return [entry?.import?.default, entry?.import?.types, entry?.require?.default, entry?.require?.types, entry?.default]
+    return [
+      ...(checkDevEntries ? [entry?.import?.development] : []),
+      entry?.import?.default,
+      entry?.import?.types,
+      entry?.require?.default,
+      entry?.require?.types,
+      entry?.default,
+    ]
   })
   const expected = [
     './LICENSE',

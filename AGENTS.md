@@ -14,6 +14,7 @@ and SSR-rendered against the packed library); the site's `/llms.txt` serves this
 `$value`, `$visible`, `$disabled`, `$readOnly`, `$omit`, `$required`, `$rules`, `$enum`, `$errors`, UI state
 (`$title`, `$description`, `$componentProps`, `$decoratorProps`, `$component`, `$decorator`), named UI nodes
 `d.x.$ui('echo')` / `d.$ui('tip')` (§5), and form-level `d.$canSubmit` / `d.$submitting`. A field literally named `value` is `d.value.$value`.
+- **`form` (`FormInstance`) vs `d` / `draft` (`Draft` handle)**: `form` has **no `$` properties** (`form.$value`, `form.user.$value`, `form.$errors`, and `form.watch` do **not** exist!). Outside effects/selectors, read `form.values`, `form.getValue('user')`, `form.errors`, `form.canSubmit`; `$` state exists **only** on draft handles `d` / `draft` inside `defineEffects`, `form.batch`, `useWatch`, and `<Watch>`.
 
 - Four independent booleans. `visible` (default true) renders. `disabled` grays the control out. `readOnly` renders the
  preview (`disabled` and `readOnly` together: `readOnly` wins). `omit` leaves the field out of submit. Validation runs
@@ -48,7 +49,7 @@ call site, the states it reads and the states it writes. Production skips these 
   writes becomes computed (still editable and still submitted; set `readOnly` or `omit` yourself). Two reactions writing the same state is an error.
 - `defineEffects(({ reaction, watch, draft }) => …)` passes `draft`, the same root handle the callbacks receive as `d`. Use it to name a path: `reaction.each(draft.items, …)`, `watch(draft.city, …)`, `watch([draft.a, draft.b], …)`. Walking `draft.a.b` does not read a value. `$` reads in the factory body are outside a pass: the current value, not a dependency; in development, objects, arrays, `Map`, `Set`, and `Date` are read-only views (mutating them throws `ShikiUsageError`). `$` writes there throw in development — they would apply immediately, before later effects are installed. Write inside `reaction` / `watch`. Production applies that write.
 - `watch(source, effect)` is an **action**: it runs after `source`'s reads change, never on the first pass; reads
-  inside `effect` are not dependencies. `watch(draft.city, …)` and `watch([draft.a, draft.b], …)` record those `$value` paths at installation (`watch(draft.city, …)` is the same source as `watch((d) => d.city.$value, …)`). For `watch(fn, effect)`, `fn` is tracked on installation and re-tracked on each trigger so changing keys (`d.extra[d.activeKey.$value].$value`) are followed; it triggers whenever **any `$` state read by `fn` changes** (it does **not** compare or deduplicate by `fn`'s return value — e.g. `d.amount.$value > 100` still triggers when `amount` goes from `10` to `20`). Use `watch` for "when X changes, do Y once" (reset a dependent field, fetch). For a derivation that follows a changing key, read `d.extra[d.activeKey.$value].$value` in a regular `reaction`.
+  inside `effect` are not dependencies. `watch(draft, …)`, `watch(draft.city, …)`, and `watch([draft.a, draft.b], …)` take handle(s) and record those `$value` paths at installation (`watch(draft.city, …)` is the same source as `watch((d) => d.city.$value, …)` — never pass `watch(draft.$value, …)` or `watch(form.$value, …)`, which eagerly pass a value or `undefined` instead of a handle!). For `watch(fn, effect)`, `fn` is tracked on installation and re-tracked on each trigger so changing keys (`d.extra[d.activeKey.$value].$value`) are followed; it triggers whenever **any `$` state read by `fn` changes** (it does **not** compare or deduplicate by `fn`'s return value — e.g. `d.amount.$value > 100` still triggers when `amount` goes from `10` to `20`). Use `watch` for "when X changes, do Y once" (reset a dependent field, fetch). For a derivation that follows a changing key, read `d.extra[d.activeKey.$value].$value` in a regular `reaction`.
 - Writes are buffered until the pass returns (nested `form.batch(fn)` merges on success and rolls back only that layer if `fn` throws; if one `reaction` throws, sibling derivations still settle before rethrowing). `$value`, `$enum` (normalized to `{ label, value }[]`), `$rules`, and UI state replay pending writes, so a
   second read in the same pass sees them (`d.total.$value = x` then `d.total.$value` is `x`; `props.style ??= {}`
   then `props.style.color = 'red'`). Flags (`$visible`, `$required`, …) do not: keep the new flag in a local.
@@ -276,9 +277,13 @@ d.tax.$value = d.total.$value * 0.1              // ✓ reads the total just wri
 d.tax.$visible = false
 void d.tax.$visible                              // ✗ a flag read sees the old value (throws in dev)
 
-// 4. Derive with reaction, act with watch
+// 4. Derive with reaction, act with watch (pass a handle or selector, never form.$value or draft.$value)
 watch((d) => d.price.$value, (d) => { d.total.$value = d.price.$value * 2 })  // ✗ a derivation hidden in a watch
 reaction((d) => { d.total.$value = d.price.$value * 2 })                       // ✓
+void form.$value; useWatch(form.$value); watch(form.$value, (d) => { … })      // ✗ form has no $value (throws in dev)
+form.values; F.useWatch((d) => d.$value); useWatch(form, (d) => d.city.$value) // ✓ form.values outside; useWatch selector in React
+watch(draft.$value, (d) => { … })                                              // ✗ reads value eagerly instead of passing a handle
+watch(draft, (d) => { … })                                                     // ✓ watches root $value via handle
 watch(draft.province, (d) => { d.city.$value = undefined })                     // ✓ watches province.$value
 watch([draft.a, draft.b], (d) => { … })                                        // ✓ either $value
 watch((d) => d.city.$visible, (d) => { … })                                    // ✓ function source for other state
@@ -316,9 +321,9 @@ reaction((d) => { d.city.$componentProps.disabled = d.kind.$value === 'b' })    
 
 ## 9. Form state: dirty, backfill, server errors
 
-- `useForm()` / `createForm()` return a `FormInstance` (no arguments and `undefined` are `{}`): state getters, `getValue` / `setValue` / `batch`, `submit` /
-  `validate` / `reset` / `setInitialValues` / `getSubmitValues`, `setErrors` / `clearErrors`, `message`,
-  `subscribe*`. Nothing else: there is no `pushArray` / `moveArray` / `moveTree` / `binding()` / `query()` / `registerField()` on it
+- `useForm()` / `createForm()` return a `FormInstance` (no arguments and `undefined` are `{}`): state getters (`values`, `initial`, `errors`, `canSubmit`, `submitting`, `validating`, `submitCount`, `dirty`, `edited`, `readOnly`, `disabled`), `getValue` / `setValue` / `patchValues` / `batch`, `submit` /
+  `validate` / `reset` / `setInitialValues` / `getSubmitValues`, `setErrors` / `clearErrors`, `setReadOnly` / `setDisabled`, `message`,
+  `subscribe*`. Nothing else: `form` is **not** a draft handle, so `form.$value`, `form.user.$value`, `form.$errors`, and `form.watch` do **not** exist (`$` state lives only on `d` / `draft` inside `defineEffects`, `form.batch`, `useWatch`, and `<Watch>`), and there is no `pushArray` / `moveArray` / `moveTree` / `binding()` / `query()` / `registerField()` on it
   (array and tree edits go through `useArrayField(name?)` / `useTreeField(name?)`; declare fields in `fields`, read them in a
   reaction or `useWatch`).
 - `form.values`, `submitting`, `dirty`, `submitCount`, `validating` are read-only getters. Write values with
